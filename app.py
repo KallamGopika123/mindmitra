@@ -85,6 +85,26 @@ def risk_points(c):
     ])
 
 
+def final_level(inst, score, ctx, selfharm=False, item9=0):
+    """Combine score, context and safety flags. Returns (level, crisis, risk_points).
+
+    Rules:
+    1. Start from the level given by the validated score (0 to 3).
+    2. If the level is mild or moderate and there are 3 or more risk points, raise it by one.
+    3. A self-harm answer or PHQ-9 item 9 above zero sets the crisis flag.
+       Crisis makes the level at least moderate, or severe if the user answered yes to the safety question.
+    Context can only raise the level, never lower it below the score's level.
+    """
+    level = base_level(inst, score)
+    pts = risk_points(ctx)
+    if 1 <= level <= 2 and pts >= 3:
+        level += 1
+    crisis = bool(selfharm) or item9 > 0
+    if crisis:
+        level = max(level, 3 if selfharm else 2)
+    return level, crisis, pts
+
+
 def db():
     con = sqlite3.connect(DB)
     con.execute("CREATE TABLE IF NOT EXISTS results(uid TEXT, ts REAL, track TEXT, score INT, level INT, context TEXT)")
@@ -127,13 +147,8 @@ def assess():
     except Exception:
         return jsonify(error="Invalid input."), 400
 
-    level = base_level(inst, score)
-    pts = risk_points(ctx)
-    if 1 <= level <= 2 and pts >= 3:  # context may raise the level, never lower it
-        level += 1
-    crisis = bool(d.get("selfharm")) or (inst == "phq" and ans[8] > 0)
-    if crisis:
-        level = max(level, 3 if d.get("selfharm") else 2)
+    item9 = ans[8] if inst == "phq" else 0
+    level, crisis, pts = final_level(inst, score, ctx, d.get("selfharm"), item9)
 
     tips = list(TRACK_TIPS[track])
     if ctx.get("trigger") in TRIGGER_TIPS:
