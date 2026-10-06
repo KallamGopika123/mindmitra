@@ -1,15 +1,17 @@
-"""Guards the plain-language rule: short sentences, everyday words, low reading grade."""
+"""Guards the plain-language rule for the English text: short sentences, everyday words, low reading grade."""
 import re
 import textstat
 import app as m
 
 JARGON = ["symptom", "screening", "diagnos", "tailor", "cope", "stratif", "pediatric", "bothered"]
+L = m.tr("en")
 
 
 def user_text():
-    t = list(m.PHQ_ITEMS) + [q for q, _ in m.GDS_ITEMS] + list(m.LEVELS) + list(m.ADVICE)
-    t += [m.CRISIS, m.PHQ_PROMPT, m.GDS_PROMPT] + list(m.TRIGGER_TIPS.values())
-    for tips in m.TRACK_TIPS.values():
+    t = list(L["phq"]["items"]) + list(L["gds"]["items"]) + list(L["levels"]) + list(L["advice"])
+    t += [L["crisis"], L["phq"]["prompt"], L["gds"]["prompt"]] + list(L["trigger_tips"].values())
+    t += [v for k, v in L["ui"].items() if "{" not in v]
+    for tips in L["tips"].values():
         t += tips
     return t
 
@@ -33,4 +35,4 @@ def test_average_reading_grade_is_low():
 
 
 def test_official_and_plain_phq_lists_match():
-    assert len(m.PHQ_ITEMS) == len(m.PHQ_ITEMS_OFFICIAL) == 9
+    assert len(L["phq"]["items"]) == len(m.PHQ_ITEMS_OFFICIAL) == 9

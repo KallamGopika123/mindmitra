@@ -1,0 +1,247 @@
+{
+ "ui": {
+  "page_title": "MindMitra: a quick, private check on how you feel",
+  "consent_title": "A quick, private check on how you feel",
+  "consent_p1": "This is a short check, not a medical test. It cannot tell you if you have depression, and it does not replace a doctor.",
+  "consent_p2": "Your answers are private. We never ask for your name or phone number.",
+  "ok_continue": "OK, continue",
+  "age_title": "How old are you?",
+  "age_label": "Your age (in years)",
+  "continue": "Continue",
+  "age_missing": "Please enter your age to continue.",
+  "age_invalid": "Please enter an age between 5 and 120.",
+  "child_title": "Please talk to a trusted adult",
+  "child_text": "This check is not made for children under 13. Please show this page to a parent, guardian or teacher. Ask them to take you to a doctor or counselor.",
+  "safety_title": "One important question first",
+  "safety_q": "Have you had thoughts of hurting yourself, or thoughts that you would be better off dead?",
+  "yes": "Yes",
+  "no": "No",
+  "thanks_title": "Thank you for telling us",
+  "not_alone": "You are not alone. Please ask for help now.",
+  "tell_someone": "Please also tell someone you trust, like a family member, friend or teacher, how you feel.",
+  "question_of": "Question {i} of {n}.",
+  "context_title": "A few questions about your life right now",
+  "context_sub": "Your answers help us give you better tips.",
+  "see_results": "See my results",
+  "result_title": "Your result",
+  "score_line": "Your score: {score}. A higher score means more signs of low mood. This is a check, not a medical test.",
+  "tips_title": "Things you can try",
+  "counselor_note": "Please think about talking to a counselor or doctor. A counselor is a person trained to listen and help. Many colleges and workplaces offer free sessions.",
+  "trend": "Your scores so far (a lower score is better): {scores}.",
+  "come_back": "Come back in 2 weeks to see how things are changing.",
+  "new_check": "Start a new check-in",
+  "error_title": "Something went wrong",
+  "start_again": "Start again"
+ },
+ "context": [
+  {
+   "id": "weeks",
+   "label": "How long have you felt this way?",
+   "options": [
+    {
+     "v": "1",
+     "t": "Less than 2 weeks"
+    },
+    {
+     "v": "3",
+     "t": "2 to 4 weeks"
+    },
+    {
+     "v": "6",
+     "t": "More than 4 weeks"
+    }
+   ]
+  },
+  {
+   "id": "sleep",
+   "label": "How is your sleep?",
+   "options": [
+    {
+     "v": "ok",
+     "t": "Mostly good"
+    },
+    {
+     "v": "poor",
+     "t": "Not good"
+    }
+   ]
+  },
+  {
+   "id": "trigger",
+   "label": "What is worrying you the most?",
+   "options": [
+    {
+     "v": "study",
+     "t": "Studies or exams"
+    },
+    {
+     "v": "work",
+     "t": "Work"
+    },
+    {
+     "v": "money",
+     "t": "Money"
+    },
+    {
+     "v": "relationship",
+     "t": "A relationship"
+    },
+    {
+     "v": "family",
+     "t": "Family"
+    },
+    {
+     "v": "loss",
+     "t": "Losing someone"
+    },
+    {
+     "v": "health",
+     "t": "Health"
+    },
+    {
+     "v": "other",
+     "t": "Something else"
+    }
+   ]
+  },
+  {
+   "id": "support",
+   "label": "Is there someone you can talk to?",
+   "options": [
+    {
+     "v": "yes",
+     "t": "Yes"
+    },
+    {
+     "v": "none",
+     "t": "Not really"
+    }
+   ]
+  },
+  {
+   "id": "function",
+   "label": "Can you do your daily work and chores?",
+   "options": [
+    {
+     "v": "ok",
+     "t": "Yes, mostly"
+    },
+    {
+     "v": "struggling",
+     "t": "No, it is hard for me"
+    }
+   ]
+  },
+  {
+   "id": "substance",
+   "label": "Are you using alcohol or drugs to get through hard days?",
+   "options": [
+    {
+     "v": "no",
+     "t": "No"
+    },
+    {
+     "v": "yes",
+     "t": "Yes"
+    }
+   ]
+  },
+  {
+   "id": "history",
+   "label": "Have you felt like this before?",
+   "options": [
+    {
+     "v": "no",
+     "t": "No"
+    },
+    {
+     "v": "yes",
+     "t": "Yes"
+    }
+   ]
+  }
+ ],
+ "phq": {
+  "prompt": "In the last 2 weeks, how often did this bother you?",
+  "options": [
+   "Not at all",
+   "A few days",
+   "More than half the days",
+   "Almost every day"
+  ],
+  "items": [
+   "Not enjoying or not being interested in things you usually like",
+   "Feeling sad, low or hopeless",
+   "Trouble sleeping, or sleeping too much",
+   "Feeling tired or having no energy",
+   "Not wanting to eat, or eating too much",
+   "Feeling bad about yourself, like a failure, or feeling you let your family down",
+   "Trouble focusing, for example when reading or watching TV",
+   "Moving or talking very slowly, or feeling so restless that you cannot sit still",
+   "Thinking you would be better off dead, or thinking about hurting yourself"
+  ]
+ },
+ "gds": {
+  "prompt": "Think about how you have felt in the past week.",
+  "options": [
+   "No",
+   "Yes"
+  ],
+  "items": [
+   "Are you mostly satisfied with your life?",
+   "Have you stopped doing many of the things you used to do or enjoy?",
+   "Do you feel that your life is empty?",
+   "Do you often get bored?",
+   "Are you in a good mood most of the time?",
+   "Are you afraid that something bad will happen to you?",
+   "Do you feel happy most of the time?",
+   "Do you often feel helpless?",
+   "Do you prefer to stay at home instead of going out and trying new things?",
+   "Do you feel that you forget things more than most people?",
+   "Do you think it is wonderful to be alive now?",
+   "Do you feel worthless the way you are now?",
+   "Do you feel full of energy?",
+   "Do you feel that your situation is hopeless?",
+   "Do you think that most people are better off than you?"
+  ]
+ },
+ "levels": [
+  "Few signs of low mood",
+  "Some signs of low mood",
+  "Many signs of low mood",
+  "Strong signs of low mood"
+ ],
+ "advice": [
+  "Keep doing the things that help you feel well.",
+  "Try the steps below, and check in again after 2 weeks.",
+  "Try the steps below, and think about talking to a counselor or doctor.",
+  "Please talk to a doctor or counselor soon. Tell someone you trust how you feel."
+ ],
+ "tips": {
+  "teen": [
+   "Go to bed and wake up at the same time every day.",
+   "Talk to a parent, teacher or friend you trust.",
+   "Move your body for 20 minutes a day, like walking or playing."
+  ],
+  "adult": [
+   "Do one small thing you enjoy each day.",
+   "Eat and sleep at regular times.",
+   "Go for a 10-minute walk every day."
+  ],
+  "older": [
+   "Call or meet a friend or family member this week.",
+   "Keep a daily routine with some light activity.",
+   "Tell your doctor about any aches or memory worries."
+  ]
+ },
+ "trigger_tips": {
+  "study": "Study for 25 minutes, then take a short break.",
+  "work": "Choose a time to stop work each day, and keep one evening free each week.",
+  "money": "Write down your main costs, and ask someone you trust to go over them with you.",
+  "relationship": "Choose one person you trust and tell them how you feel.",
+  "family": "Pick a calm time to share your worries with a family member.",
+  "loss": "Grief takes time. Think about joining a support group or talking to a counselor.",
+  "health": "Tell your doctor how you feel, not only about your body."
+ },
+ "crisis": "If you are thinking about hurting yourself, please get help now. In India, call Tele-MANAS on 14416 (or 1800-89-14416). If you are in danger right now, call 112 or go to the nearest hospital."
+}

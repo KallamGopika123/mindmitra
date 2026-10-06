@@ -3,13 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MindMitra: a quick, private check on how you feel</title>
+<title>MindMitra</title>
 <style>
-:root{--bg:#f2f6f7;--ink:#1d2b33;--mute:#5b6b73;--acc:#2f6f7e;--accbg:#dcebee;--line:#c9d6da;--warn:#8a5a00;--crisis:#b3372f}
+:root{--bg:#f2f6f7;--ink:#1d2b33;--mute:#5b6b73;--acc:#2f6f7e;--line:#c9d6da;--warn:#8a5a00;--crisis:#b3372f}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Segoe UI",system-ui,sans-serif}
-main{max-width:560px;margin:0 auto;padding:32px 20px 64px;outline:none}
-h1{font-size:26px;line-height:1.25;margin:0 0 12px;font-weight:600}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 "Segoe UI","Nirmala UI","Noto Sans Telugu",system-ui,sans-serif}
+header{max-width:560px;margin:0 auto;padding:14px 20px 0;display:flex;justify-content:space-between;align-items:center}
+.brand{font-weight:600;color:var(--acc)}
+.lang button{border:1px solid var(--line);background:#fff;padding:6px 14px;cursor:pointer;font:inherit;font-size:15px}
+.lang button:first-child{border-radius:8px 0 0 8px}.lang button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.lang button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+main{max-width:560px;margin:0 auto;padding:18px 20px 64px;outline:none}
+h1{font-size:26px;line-height:1.35;margin:0 0 12px;font-weight:600}
 p{margin:0 0 14px}.mute{color:var(--mute);font-size:15px}
 button,select,input{font:inherit;color:inherit}
 .opt{display:block;width:100%;text-align:left;margin:0 0 10px;padding:13px 16px;background:#fff;border:1px solid var(--line);border-radius:10px;cursor:pointer}
@@ -21,120 +26,130 @@ select,input{width:100%;padding:11px 12px;border:1px solid var(--line);border-ra
 .bar{height:6px;background:var(--line);border-radius:3px;margin:0 0 22px}.bar i{display:block;height:100%;background:var(--acc);border-radius:3px}
 .err{color:var(--crisis);font-size:15px;min-height:22px}
 .box{border-left:5px solid var(--acc);background:#fff;padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
-.l2{border-color:var(--warn)}.l3,.crisis{border-color:var(--crisis)}
+.l2{border-color:var(--warn)}.l3{border-color:var(--crisis)}
 .crisis{background:#fff;border-left:5px solid var(--crisis);padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
 li{margin-bottom:6px}
 </style>
 </head>
 <body>
+<header>
+  <span class="brand">MindMitra</span>
+  <span class="lang"><button data-l="en" onclick="setLang('en')">English</button><button data-l="te" onclick="setLang('te')">తెలుగు</button></span>
+</header>
 <main id="app" tabindex="-1"></main>
 <script>
 const app = document.querySelector('#app');
 const uid = localStorage.getItem('uid') || crypto.randomUUID();
 localStorage.setItem('uid', uid);
-const st = { answers: [], ctx: {}, selfharm: false };
-const CRISIS = 'If you are thinking about hurting yourself, please get help now. In India, call Tele-MANAS on 14416 (or 1800-89-14416). If you are in danger right now, call 112 or go to the nearest hospital.';
+const st = { lang: localStorage.getItem('lang') || 'en', answers: [], draft: {}, selfharm: false, cur: null, res: null };
+const T = k => st.T[k];
+const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+const show = html => { app.innerHTML = html; app.focus(); window.scrollTo(0, 0); };
+const go = (fn, ...a) => { st.cur = () => fn(...a); st.cur(); };
 
-function show(html) { app.innerHTML = html; app.focus(); window.scrollTo(0, 0); }
+async function loadLang(code) {
+  const d = await (await fetch('/api/ui?lang=' + code)).json();
+  Object.assign(st, { lang: d.lang, T: d.ui, CTX: d.context, CRISIS: d.crisis });
+  localStorage.setItem('lang', st.lang);
+  document.documentElement.lang = st.lang;
+  document.title = T('page_title');
+  document.querySelectorAll('.lang button').forEach(b => b.classList.toggle('on', b.dataset.l === st.lang));
+  if (st.age >= 13) st.cfg = await (await fetch(`/api/track?age=${st.age}&lang=${st.lang}`)).json();
+}
+
+async function setLang(code) {
+  await loadLang(code);
+  if (st.res) {                       // result page: fetch the result words again in the new language
+    const q = new URLSearchParams({ lang: st.lang, track: st.res.track, level: st.res.level, trigger: st.draft.trigger || '', crisis: st.res.crisis ? 1 : 0 });
+    Object.assign(st.res, await (await fetch('/api/result_text?' + q)).json());
+    return go(result, st.res);
+  }
+  st.cur ? st.cur() : go(consent);
+}
 
 function consent() {
-  show(`<h1>A quick, private check on how you feel</h1>
-  <p>This is a short check, not a medical test. It cannot tell you if you have depression, and it does not replace a doctor.</p>
-  <p class="mute">Your answers are private. We never ask for your name or phone number.</p>
-  <button class="go" onclick="ageScreen()">OK, continue</button>`);
+  show(`<h1>${T('consent_title')}</h1><p>${T('consent_p1')}</p><p class="mute">${T('consent_p2')}</p>
+  <button class="go" onclick="go(ageScreen)">${T('ok_continue')}</button>`);
 }
 
 function ageScreen(msg = '') {
-  show(`<h1>How old are you?</h1>
-  <label for="age">Your age (in years)</label><input id="age" type="number" inputmode="numeric" min="5" max="120">
-  <p class="err" id="e">${msg}</p><button class="go" onclick="setAge()">Continue</button>`);
+  show(`<h1>${T('age_title')}</h1><label for="age">${T('age_label')}</label>
+  <input id="age" type="number" inputmode="numeric" min="5" max="120" value="${st.age || ''}">
+  <p class="err">${msg}</p><button class="go" onclick="setAge()">${T('continue')}</button>`);
 }
 
 async function setAge() {
   const age = parseInt(document.querySelector('#age').value, 10);
-  if (!age) return ageScreen('Please enter your age to continue.');
-  const r = await fetch('/api/track?age=' + age);
-  const d = await r.json();
-  if (!r.ok) return ageScreen(d.error);
-  st.age = age; st.cfg = d;
-  if (d.track === 'child') return childScreen();
-  safety();
+  if (!age) return ageScreen(T('age_missing'));
+  const r = await fetch(`/api/track?age=${age}&lang=${st.lang}`);
+  if (!r.ok) return ageScreen(T('age_invalid'));
+  st.age = age; st.cfg = await r.json(); st.answers = [];
+  go(st.cfg.track === 'child' ? childScreen : safety);
 }
 
 function childScreen() {
-  show(`<h1>Please talk to a trusted adult</h1>
-  <p>This check is not made for children under 13. Please show this page to a parent, guardian or teacher. Ask them to take you to a doctor or counselor.</p>
-  <div class="crisis"><p>${CRISIS}</p></div>`);
+  show(`<h1>${T('child_title')}</h1><p>${T('child_text')}</p><div class="crisis"><p>${st.CRISIS}</p></div>`);
 }
 
 function safety() {
-  show(`<h1>One important question first</h1>
-  <p>Have you had thoughts of hurting yourself, or thoughts that you would be better off dead?</p>
-  <button class="opt" onclick="safe(true)">Yes</button><button class="opt" onclick="safe(false)">No</button>`);
+  show(`<h1>${T('safety_title')}</h1><p>${T('safety_q')}</p>
+  <button class="opt" onclick="safe(true)">${T('yes')}</button><button class="opt" onclick="safe(false)">${T('no')}</button>`);
 }
 
 function safe(yes) {
   st.selfharm = yes;
-  if (!yes) return question(0);
-  show(`<h1>Thank you for telling us</h1>
-  <div class="crisis"><p>You are not alone. Please ask for help now.</p><p>${CRISIS}</p></div>
-  <p>Please also tell someone you trust, like a family member, friend or teacher, how you feel.</p>
-  <button class="go" onclick="question(0)">Continue</button>`);
+  if (!yes) return go(question, 0);
+  go(() => show(`<h1>${T('thanks_title')}</h1><div class="crisis"><p>${T('not_alone')}</p><p>${st.CRISIS}</p></div>
+  <p>${T('tell_someone')}</p><button class="go" onclick="go(question, 0)">${T('continue')}</button>`));
 }
 
 function question(i) {
   const c = st.cfg, n = c.items.length;
   show(`<div class="bar"><i style="width:${(i / n) * 100}%"></i></div>
-  <p class="mute">Question ${i + 1} of ${n}. ${c.prompt}</p>
-  <h1>${c.items[i]}</h1>
+  <p class="mute">${fmt(T('question_of'), { i: i + 1, n })} ${c.prompt}</p><h1>${c.items[i]}</h1>
   ${c.options.map((o, k) => `<button class="opt" onclick="answer(${i},${k})">${o}</button>`).join('')}`);
 }
 
 function answer(i, v) {
   st.answers[i] = v;
-  i + 1 < st.cfg.items.length ? question(i + 1) : context();
+  i + 1 < st.cfg.items.length ? go(question, i + 1) : go(context);
 }
 
-function sel(id, label, opts) {
-  return `<label for="${id}">${label}</label><select id="${id}">${opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select>`;
+function field(f) {
+  const cur = st.draft[f.id];
+  return `<label for="${f.id}">${f.label}</label><select id="${f.id}" onchange="st.draft['${f.id}']=this.value">
+  ${f.options.map(o => `<option value="${o.v}"${cur === o.v ? ' selected' : ''}>${o.t}</option>`).join('')}</select>`;
 }
 
 function context() {
-  show(`<h1>A few questions about your life right now</h1><p class="mute">Your answers help us give you better tips.</p>
-  ${sel('weeks', 'How long have you felt this way?', [[1, 'Less than 2 weeks'], [3, '2 to 4 weeks'], [6, 'More than 4 weeks']])}
-  ${sel('sleep', 'How is your sleep?', [['ok', 'Mostly good'], ['poor', 'Not good']])}
-  ${sel('trigger', 'What is worrying you the most?', [['study', 'Studies or exams'], ['work', 'Work'], ['money', 'Money'], ['relationship', 'A relationship'], ['family', 'Family'], ['loss', 'Losing someone'], ['health', 'Health'], ['other', 'Something else']])}
-  ${sel('support', 'Is there someone you can talk to?', [['yes', 'Yes'], ['none', 'Not really']])}
-  ${sel('function', 'Can you do your daily work and chores?', [['ok', 'Yes, mostly'], ['struggling', 'No, it is hard for me']])}
-  ${sel('substance', 'Are you using alcohol or drugs to get through hard days?', [['no', 'No'], ['yes', 'Yes']])}
-  ${sel('history', 'Have you felt like this before?', [['no', 'No'], ['yes', 'Yes']])}
-  <button class="go" onclick="submit()">See my results</button>`);
+  show(`<h1>${T('context_title')}</h1><p class="mute">${T('context_sub')}</p>${st.CTX.map(field).join('')}
+  <button class="go" onclick="submit()">${T('see_results')}</button>`);
 }
 
 async function submit() {
   const g = id => document.querySelector('#' + id).value;
-  st.ctx = { weeks: +g('weeks'), sleep: g('sleep'), trigger: g('trigger'), support: g('support'), function: g('function'), substance: g('substance'), history: g('history') };
-  const r = await fetch('/api/assess', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uid, age: st.age, answers: st.answers, context: st.ctx, selfharm: st.selfharm })
-  });
+  st.CTX.forEach(f => st.draft[f.id] = g(f.id));
+  const ctx = { weeks: +st.draft.weeks, sleep: st.draft.sleep, trigger: st.draft.trigger, support: st.draft.support,
+                function: st.draft.function, substance: st.draft.substance, history: st.draft.history };
+  const r = await fetch('/api/assess', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid, age: st.age, answers: st.answers, context: ctx, selfharm: st.selfharm, lang: st.lang }) });
   const d = await r.json();
-  if (!r.ok) return show(`<h1>Something went wrong</h1><p>${d.error} Please start again.</p><button class="go" onclick="consent()">Start again</button>`);
-  result(d);
+  if (!r.ok) return show(`<h1>${T('error_title')}</h1><p>${d.error}</p><button class="go" onclick="location.reload()">${T('start_again')}</button>`);
+  st.res = d; go(result, d);
 }
 
 function result(d) {
-  const trend = d.history.length > 1 ? `<p class="mute">Your scores so far (a lower score is better): ${d.history.join(', ')}.</p>` : '';
-  show(`<h1>Your result</h1>
-  <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p><p class="mute">Your score: ${d.score}. A higher score means more signs of low mood. This is a check, not a medical test.</p></div>
+  const trend = d.history.length > 1 ? `<p class="mute">${fmt(T('trend'), { scores: d.history.join(', ') })}</p>` : '';
+  show(`<h1>${T('result_title')}</h1>
+  <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p>
+  <p class="mute">${fmt(T('score_line'), { score: d.score })}</p></div>
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
-  <h2 style="font-size:19px">Things you can try</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
-  ${d.counselor ? '<p>Please think about talking to a counselor or doctor. A counselor is a person trained to listen and help. Many colleges and workplaces offer free sessions.</p>' : ''}
-  ${trend}<p class="mute">Come back in 2 weeks to see how things are changing.</p>
-  <button class="go" onclick="location.reload()">Start a new check-in</button>`);
+  <h2 style="font-size:19px">${T('tips_title')}</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
+  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${trend}<p class="mute">${T('come_back')}</p>
+  <button class="go" onclick="location.reload()">${T('new_check')}</button>`);
 }
 
-consent();
+loadLang(st.lang).then(() => go(consent));
 </script>
 </body>
 </html>
