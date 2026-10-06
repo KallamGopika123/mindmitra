@@ -20,7 +20,8 @@ def test_adult_assessment_returns_level_and_saves_history(client):
     body = {"uid": "t1", "age": 21, "answers": [1] * 8 + [0], "selfharm": False,
             "context": {"weeks": 1, "sleep": "ok", "support": "yes", "trigger": "study"}}
     r = client.post("/api/assess", json=body).get_json()
-    assert r["score"] == 8 and r["label"] == "Mild" and r["crisis"] is False
+    assert r["score"] == 8 and r["level_name"] == "Mild"
+    assert r["label"] == "Some signs of low mood" and r["crisis"] is False
     assert client.post("/api/assess", json=body).get_json()["history"] == [8, 8]
 
 

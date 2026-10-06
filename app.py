@@ -7,8 +7,9 @@ from flask import Flask, request, jsonify
 app = Flask(__name__, static_folder="static", static_url_path="")
 DB = "screening.db"
 
-PHQ_OPTS = ["Not at all", "Several days", "More than half the days", "Nearly every day"]
-PHQ_ITEMS = [
+PHQ_OPTS = ["Not at all", "A few days", "More than half the days", "Almost every day"]
+# Official PHQ-9 wording, kept for the report. Users see the plain-language version (PHQ_ITEMS).
+PHQ_ITEMS_OFFICIAL = [
     "Little interest or pleasure in doing things",
     "Feeling down, depressed, or hopeless",
     "Trouble falling or staying asleep, or sleeping too much",
@@ -19,47 +20,64 @@ PHQ_ITEMS = [
     "Moving or speaking so slowly that others noticed, or being much more restless than usual",
     "Thoughts that you would be better off dead, or of hurting yourself in some way",
 ]
-# GDS-15: (question, answer that scores 1)
+PHQ_ITEMS = [
+    "Not enjoying or not being interested in things you usually like",
+    "Feeling sad, low or hopeless",
+    "Trouble sleeping, or sleeping too much",
+    "Feeling tired or having no energy",
+    "Not wanting to eat, or eating too much",
+    "Feeling bad about yourself, like a failure, or feeling you let your family down",
+    "Trouble focusing, for example when reading or watching TV",
+    "Moving or talking very slowly, or feeling so restless that you cannot sit still",
+    "Thinking you would be better off dead, or thinking about hurting yourself",
+]
+PHQ_PROMPT = "In the last 2 weeks, how often did this bother you?"
+# GDS-15: (plain question, answer that scores 1)
 GDS_ITEMS = [
-    ("Are you basically satisfied with your life?", "No"),
-    ("Have you dropped many of your activities and interests?", "Yes"),
+    ("Are you mostly satisfied with your life?", "No"),
+    ("Have you stopped doing many of the things you used to do or enjoy?", "Yes"),
     ("Do you feel that your life is empty?", "Yes"),
     ("Do you often get bored?", "Yes"),
-    ("Are you in good spirits most of the time?", "No"),
-    ("Are you afraid that something bad is going to happen to you?", "Yes"),
+    ("Are you in a good mood most of the time?", "No"),
+    ("Are you afraid that something bad will happen to you?", "Yes"),
     ("Do you feel happy most of the time?", "No"),
     ("Do you often feel helpless?", "Yes"),
-    ("Do you prefer to stay at home rather than going out and doing new things?", "Yes"),
-    ("Do you feel you have more problems with memory than most?", "Yes"),
+    ("Do you prefer to stay at home instead of going out and trying new things?", "Yes"),
+    ("Do you feel that you forget things more than most people?", "Yes"),
     ("Do you think it is wonderful to be alive now?", "No"),
-    ("Do you feel pretty worthless the way you are now?", "Yes"),
+    ("Do you feel worthless the way you are now?", "Yes"),
     ("Do you feel full of energy?", "No"),
     ("Do you feel that your situation is hopeless?", "Yes"),
-    ("Do you think that most people are better off than you are?", "Yes"),
+    ("Do you think that most people are better off than you?", "Yes"),
 ]
+GDS_PROMPT = "Think about how you have felt in the past week."
 
-LEVELS = ["Minimal", "Mild", "Moderate", "Severe"]
+LEVEL_NAMES = ["Minimal", "Mild", "Moderate", "Severe"]   # clinical names, for reports and counselors
+LEVELS = ["Few signs of low mood", "Some signs of low mood", "Many signs of low mood", "Strong signs of low mood"]
 ADVICE = [
-    "Your answers show few symptoms. Keep up the routines that help you.",
-    "Your answers suggest mild symptoms. Try the steps below and check in again in 2 weeks.",
-    "Your answers suggest moderate symptoms. Follow the plan below and consider talking to a counselor or doctor.",
-    "Your answers suggest severe symptoms. Please contact a doctor or mental health professional soon and tell someone you trust.",
+    "Keep doing the things that help you feel well.",
+    "Try the steps below, and check in again after 2 weeks.",
+    "Try the steps below, and think about talking to a counselor or doctor.",
+    "Please talk to a doctor or counselor soon. Tell someone you trust how you feel.",
 ]
 TRACK_TIPS = {
-    "teen": ["Keep a fixed sleep and wake time.", "Talk to a parent, teacher or friend you trust.", "Get 20 minutes of movement or play every day."],
-    "adult": ["Plan one small enjoyable activity each day.", "Keep regular sleep and meal times.", "Take a 10-minute walk daily."],
-    "older": ["Call or meet a friend or family member this week.", "Keep a daily routine with light activity.", "Share any aches or memory worries with your doctor."],
+    "teen": ["Go to bed and wake up at the same time every day.", "Talk to a parent, teacher or friend you trust.", "Move your body for 20 minutes a day, like walking or playing."],
+    "adult": ["Do one small thing you enjoy each day.", "Eat and sleep at regular times.", "Go for a 10-minute walk every day."],
+    "older": ["Call or meet a friend or family member this week.", "Keep a daily routine with some light activity.", "Tell your doctor about any aches or memory worries."],
 }
 TRIGGER_TIPS = {
-    "study": "Split study into 25-minute blocks with short breaks.",
-    "work": "Set a firm stop time for work and protect one evening a week.",
-    "money": "Write down your main expenses and ask a trusted person to review them with you.",
-    "relationship": "Pick one person you trust and tell them how you have been feeling.",
-    "family": "Choose one calm moment to share your worries with a family member.",
-    "loss": "Grief takes time. Consider a support group or a counselor.",
-    "health": "Tell your doctor about your mood along with your physical symptoms.",
+    "study": "Study for 25 minutes, then take a short break.",
+    "work": "Choose a time to stop work each day, and keep one evening free each week.",
+    "money": "Write down your main costs, and ask someone you trust to go over them with you.",
+    "relationship": "Choose one person you trust and tell them how you feel.",
+    "family": "Pick a calm time to share your worries with a family member.",
+    "loss": "Grief takes time. Think about joining a support group or talking to a counselor.",
+    "health": "Tell your doctor how you feel, not only about your body.",
 }
-CRISIS = "In India, call Tele-MANAS 14416 (verify the current number). If you are in immediate danger, call 112 or go to the nearest hospital."
+# Verify the helpline numbers again before every demo.
+CRISIS = ("If you are thinking about hurting yourself, please get help now. "
+          "In India, call Tele-MANAS on 14416 (or 1800-89-14416). "
+          "If you are in danger right now, call 112 or go to the nearest hospital.")
 
 
 def track_for(age):
@@ -124,9 +142,9 @@ def get_track():
         return jsonify(track=t)
     if t == "older":
         return jsonify(track=t, inst="gds", options=["No", "Yes"],
-                       items=[q for q, _ in GDS_ITEMS], prompt="Think about how you have felt over the past week.")
+                       items=[q for q, _ in GDS_ITEMS], prompt=GDS_PROMPT)
     return jsonify(track=t, inst="phq", options=PHQ_OPTS, items=PHQ_ITEMS,
-                   prompt="Over the last 2 weeks, how often have you been bothered by:")
+                   prompt=PHQ_PROMPT)
 
 
 @app.post("/api/assess")
@@ -161,7 +179,7 @@ def assess():
     con.commit()
     hist = [r[0] for r in con.execute("SELECT score FROM results WHERE uid=? ORDER BY ts", (uid,))]
     con.close()
-    return jsonify(score=score, level=level, label=LEVELS[level], advice=ADVICE[level],
+    return jsonify(score=score, level=level, label=LEVELS[level], level_name=LEVEL_NAMES[level], advice=ADVICE[level],
                    tips=tips, crisis=crisis, crisis_text=CRISIS if (crisis or level >= 2) else "",
                    risk_points=pts, history=hist, counselor=level >= 2)
 

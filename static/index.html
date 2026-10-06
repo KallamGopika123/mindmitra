@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Check-in: a private mood screening</title>
+<title>MindMitra: a quick, private check on how you feel</title>
 <style>
 :root{--bg:#f2f6f7;--ink:#1d2b33;--mute:#5b6b73;--acc:#2f6f7e;--accbg:#dcebee;--line:#c9d6da;--warn:#8a5a00;--crisis:#b3372f}
 *{box-sizing:border-box}
@@ -33,26 +33,26 @@ const app = document.querySelector('#app');
 const uid = localStorage.getItem('uid') || crypto.randomUUID();
 localStorage.setItem('uid', uid);
 const st = { answers: [], ctx: {}, selfharm: false };
-const CRISIS = 'In India, call Tele-MANAS 14416 (verify the current number). If you are in immediate danger, call 112 or go to the nearest hospital.';
+const CRISIS = 'If you are thinking about hurting yourself, please get help now. In India, call Tele-MANAS on 14416 (or 1800-89-14416). If you are in danger right now, call 112 or go to the nearest hospital.';
 
 function show(html) { app.innerHTML = html; app.focus(); window.scrollTo(0, 0); }
 
 function consent() {
-  show(`<h1>A private check-in on how you have been feeling</h1>
-  <p>This tool screens and supports. It is not a diagnosis and does not replace a doctor or counselor.</p>
-  <p class="mute">Your answers are anonymous. We never ask for your name or phone number.</p>
-  <button class="go" onclick="ageScreen()">I understand, continue</button>`);
+  show(`<h1>A quick, private check on how you feel</h1>
+  <p>This is a short check, not a medical test. It cannot tell you if you have depression, and it does not replace a doctor.</p>
+  <p class="mute">Your answers are private. We never ask for your name or phone number.</p>
+  <button class="go" onclick="ageScreen()">OK, continue</button>`);
 }
 
 function ageScreen(msg = '') {
   show(`<h1>How old are you?</h1>
-  <label for="age">Age in years</label><input id="age" type="number" inputmode="numeric" min="5" max="120">
+  <label for="age">Your age (in years)</label><input id="age" type="number" inputmode="numeric" min="5" max="120">
   <p class="err" id="e">${msg}</p><button class="go" onclick="setAge()">Continue</button>`);
 }
 
 async function setAge() {
   const age = parseInt(document.querySelector('#age').value, 10);
-  if (!age) return ageScreen('Enter your age to continue.');
+  if (!age) return ageScreen('Please enter your age to continue.');
   const r = await fetch('/api/track?age=' + age);
   const d = await r.json();
   if (!r.ok) return ageScreen(d.error);
@@ -62,14 +62,14 @@ async function setAge() {
 }
 
 function childScreen() {
-  show(`<h1>Let us involve a trusted adult</h1>
-  <p>For children under 13, screening works best with a parent, guardian or school counselor. Please show this page to one of them and ask them to arrange a visit with a counselor or pediatrician.</p>
+  show(`<h1>Please talk to a trusted adult</h1>
+  <p>This check is not made for children under 13. Please show this page to a parent, guardian or teacher. Ask them to take you to a doctor or counselor.</p>
   <div class="crisis"><p>${CRISIS}</p></div>`);
 }
 
 function safety() {
   show(`<h1>One important question first</h1>
-  <p>Have you had thoughts of hurting yourself, or of being better off dead?</p>
+  <p>Have you had thoughts of hurting yourself, or thoughts that you would be better off dead?</p>
   <button class="opt" onclick="safe(true)">Yes</button><button class="opt" onclick="safe(false)">No</button>`);
 }
 
@@ -77,9 +77,9 @@ function safe(yes) {
   st.selfharm = yes;
   if (!yes) return question(0);
   show(`<h1>Thank you for telling us</h1>
-  <div class="crisis"><p>You do not have to handle this alone. Please reach out now.</p><p>${CRISIS}</p></div>
-  <p>Please also tell a person you trust, such as a family member, friend or teacher, how you are feeling.</p>
-  <button class="go" onclick="question(0)">Continue with the check-in</button>`);
+  <div class="crisis"><p>You are not alone. Please ask for help now.</p><p>${CRISIS}</p></div>
+  <p>Please also tell someone you trust, like a family member, friend or teacher, how you feel.</p>
+  <button class="go" onclick="question(0)">Continue</button>`);
 }
 
 function question(i) {
@@ -100,13 +100,13 @@ function sel(id, label, opts) {
 }
 
 function context() {
-  show(`<h1>A little about your situation</h1><p class="mute">These help us tailor the suggestions.</p>
+  show(`<h1>A few questions about your life right now</h1><p class="mute">Your answers help us give you better tips.</p>
   ${sel('weeks', 'How long have you felt this way?', [[1, 'Less than 2 weeks'], [3, '2 to 4 weeks'], [6, 'More than 4 weeks']])}
-  ${sel('sleep', 'How is your sleep?', [['ok', 'Mostly fine'], ['poor', 'Poor']])}
-  ${sel('trigger', 'What is weighing on you most?', [['study', 'Studies or exams'], ['work', 'Work'], ['money', 'Money'], ['relationship', 'A relationship'], ['family', 'Family'], ['loss', 'Losing someone'], ['health', 'Health'], ['other', 'Something else']])}
+  ${sel('sleep', 'How is your sleep?', [['ok', 'Mostly good'], ['poor', 'Not good']])}
+  ${sel('trigger', 'What is worrying you the most?', [['study', 'Studies or exams'], ['work', 'Work'], ['money', 'Money'], ['relationship', 'A relationship'], ['family', 'Family'], ['loss', 'Losing someone'], ['health', 'Health'], ['other', 'Something else']])}
   ${sel('support', 'Is there someone you can talk to?', [['yes', 'Yes'], ['none', 'Not really']])}
-  ${sel('function', 'Can you manage daily tasks?', [['ok', 'Yes, mostly'], ['struggling', 'I am struggling']])}
-  ${sel('substance', 'Are you using alcohol or drugs to cope?', [['no', 'No'], ['yes', 'Yes']])}
+  ${sel('function', 'Can you do your daily work and chores?', [['ok', 'Yes, mostly'], ['struggling', 'No, it is hard for me']])}
+  ${sel('substance', 'Are you using alcohol or drugs to get through hard days?', [['no', 'No'], ['yes', 'Yes']])}
   ${sel('history', 'Have you felt like this before?', [['no', 'No'], ['yes', 'Yes']])}
   <button class="go" onclick="submit()">See my results</button>`);
 }
@@ -124,13 +124,13 @@ async function submit() {
 }
 
 function result(d) {
-  const trend = d.history.length > 1 ? `<p class="mute">Your scores so far: ${d.history.join(', ')}. Lower is better.</p>` : '';
-  show(`<h1>Your result: ${d.label}</h1>
-  <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p>${d.advice}</p><p class="mute">Score ${d.score}. This is a screening result, not a diagnosis.</p></div>
+  const trend = d.history.length > 1 ? `<p class="mute">Your scores so far (a lower score is better): ${d.history.join(', ')}.</p>` : '';
+  show(`<h1>Your result</h1>
+  <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p><p class="mute">Your score: ${d.score}. A higher score means more signs of low mood. This is a check, not a medical test.</p></div>
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
   <h2 style="font-size:19px">Things you can try</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
-  ${d.counselor ? '<p>Please consider speaking with a counselor or doctor. Many colleges and workplaces offer free sessions.</p>' : ''}
-  ${trend}<p class="mute">Come back for a check-in in 2 weeks to see how things are changing.</p>
+  ${d.counselor ? '<p>Please think about talking to a counselor or doctor. A counselor is a person trained to listen and help. Many colleges and workplaces offer free sessions.</p>' : ''}
+  ${trend}<p class="mute">Come back in 2 weeks to see how things are changing.</p>
   <button class="go" onclick="location.reload()">Start a new check-in</button>`);
 }
 
