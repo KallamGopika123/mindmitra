@@ -45,6 +45,16 @@ PHQ_ITEMS_OFFICIAL = [
 GDS_KEYED = [0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1]
 LEVEL_NAMES = ["Minimal", "Mild", "Moderate", "Severe"]   # clinical names for reports and counselors
 
+# ---- trend settings (design parameters: have a counselor review them) ----
+# "Meaningful" change: PHQ-9 about 5 points (minimal clinically important difference, Lowe et al., Med Care 2004);
+# GDS-15 about 2 points (MDC at 67% confidence, DEPRESSD GDS author group).
+MEANINGFUL_CHANGE = {"phq": 5, "gds": 2}
+# "Reliable" change, larger than measurement error: PHQ-9 about 6 points (MDC95 = 5.72, DEPRESSD PHQ collaboration);
+# GDS-15 about 4 points (MDC95 = 3.81, DEPRESSD GDS author group). Only a reliable rise can raise the risk level.
+RELIABLE_CHANGE = {"phq": 6, "gds": 4}
+CHART = {"phq": {"max": 27, "cuts": [5, 10, 15]}, "gds": {"max": 15, "cuts": [5, 9, 12]}}
+TRACKS = {"phq": ("teen", "adult"), "gds": ("older",)}   # scores from different questionnaires are never mixed
+
 
 def track_for(age):
     if age < 13: return "child"
@@ -69,15 +79,34 @@ def risk_points(c):
     ])
 
 
-def final_level(inst, score, ctx, selfharm=False, item9=0):
+def instrument_of(track):
+    return "gds" if track == "older" else "phq"
+
+
+def trend_info(prev, score, inst):
+    """Compare this score with the last one from the same questionnaire."""
+    if prev is None:
+        return {"direction": "first", "change": 0, "reliable": False}
+    change = score - prev
+    if change >= MEANINGFUL_CHANGE[inst]:
+        direction = "worse"
+    elif change <= -MEANINGFUL_CHANGE[inst]:
+        direction = "better"
+    else:
+        direction = "stable"
+    return {"direction": direction, "change": change, "reliable": abs(change) >= RELIABLE_CHANGE[inst]}
+
+
+def final_level(inst, score, ctx, selfharm=False, item9=0, worsening=False):
     """Combine score, context and safety flags. Returns (level, crisis, risk_points).
     1. Start from the level given by the validated score (0 to 3).
-    2. Mild or moderate with 3 or more risk points: raise by one.
+    2. Mild or moderate with 3 or more risk points, or a reliable worsening since the last check-in: raise by one
+       (one step at most, even if both reasons apply).
     3. A self-harm answer or PHQ-9 item 9 above zero sets the crisis flag (at least moderate, severe for a yes).
     Context can only raise the level, never lower it below the score's level."""
     level = base_level(inst, score)
     pts = risk_points(ctx)
-    if 1 <= level <= 2 and pts >= 3:
+    if 1 <= level <= 2 and (pts >= 3 or worsening):
         level += 1
     crisis = bool(selfharm) or item9 > 0
     if crisis:
@@ -101,6 +130,17 @@ def db():
     con = sqlite3.connect(DB)
     con.execute("CREATE TABLE IF NOT EXISTS results(uid TEXT, ts REAL, track TEXT, score INT, level INT, context TEXT)")
     return con
+
+
+def past_rows(con, uid, inst):
+    """All earlier check-ins of this user for one questionnaire, oldest first."""
+    marks = ",".join("?" * len(TRACKS[inst]))
+    q = f"SELECT ts, score, level FROM results WHERE uid=? AND track IN ({marks}) ORDER BY ts, rowid"
+    return con.execute(q, (uid, *TRACKS[inst])).fetchall()
+
+
+def as_checkins(rows):
+    return [{"n": i + 1, "ts": int(ts), "score": s, "level": lv} for i, (ts, s, lv) in enumerate(rows)]
 
 
 # ---------- routes ----------
@@ -161,16 +201,19 @@ def assess():
     if monitor == "medium":
         item9 = max(item9, 1)                       # treated like a PHQ-9 item 9 answer: crisis, at least moderate
     selfharm = bool(d.get("selfharm")) or monitor == "high"   # explicit intent: crisis, severe
-    level, crisis, pts = final_level(inst, score, ctx, selfharm, item9)
-
     con = db()
+    earlier = past_rows(con, uid, inst)
+    info = trend_info(earlier[-1][1] if earlier else None, score, inst)
+    level, crisis, pts = final_level(inst, score, ctx, selfharm, item9, info["direction"] == "worse" and info["reliable"])
     con.execute("INSERT INTO results VALUES(?,?,?,?,?,?)", (uid, time.time(), track, score, level, json.dumps(ctx)))
     con.commit()
-    hist = [r[0] for r in con.execute("SELECT score FROM results WHERE uid=? ORDER BY ts", (uid,))]
+    checkins = as_checkins(past_rows(con, uid, inst))
     con.close()
+    hist = [c["score"] for c in checkins]
     texts = result_texts(d.get("lang", "en"), track, level, ctx.get("trigger", ""), crisis)
     return jsonify(score=score, level=level, track=track, crisis=crisis, monitor=monitor, risk_points=pts,
-                   history=hist, counselor=level >= 2, **texts)
+                   history=hist, checkins=checkins, trend=info["direction"], change=info["change"],
+                   chart=CHART[inst], counselor=level >= 2, **texts)
 
 
 @app.post("/api/check_text")
@@ -178,6 +221,33 @@ def check_text():
     """Scan a piece of text right away. The text is not stored or logged."""
     d = request.get_json(force=True, silent=True) or {}
     return jsonify(risk=scan(str(d.get("text", "")))["risk"])
+
+
+@app.post("/api/history")
+def history():
+    """Earlier check-ins of one anonymous user, for the progress chart."""
+    uid = str((request.get_json(force=True, silent=True) or {}).get("uid", ""))[:64]
+    con = db()
+    last = con.execute("SELECT track FROM results WHERE uid=? ORDER BY ts DESC, rowid DESC LIMIT 1", (uid,)).fetchone()
+    if not last:
+        con.close()
+        return jsonify(checkins=[])
+    inst = instrument_of(last[0])
+    rows = past_rows(con, uid, inst)
+    con.close()
+    info = trend_info(rows[-2][1] if len(rows) > 1 else None, rows[-1][1], inst)
+    return jsonify(checkins=as_checkins(rows), trend=info["direction"], chart=CHART[inst])
+
+
+@app.post("/api/delete")
+def delete_data():
+    """Let a user erase everything saved under their anonymous ID."""
+    uid = str((request.get_json(force=True, silent=True) or {}).get("uid", ""))[:64]
+    con = db()
+    n = con.execute("DELETE FROM results WHERE uid=?", (uid,)).rowcount
+    con.commit()
+    con.close()
+    return jsonify(deleted=n)
 
 
 @app.get("/")

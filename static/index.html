@@ -29,6 +29,7 @@ select,input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
 .l2{border-color:var(--warn)}.l3{border-color:var(--crisis)}
 .crisis{background:#fff;border-left:5px solid var(--crisis);padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
 li{margin-bottom:6px}
+svg.chart{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 8px}
 </style>
 </head>
 <body>
@@ -152,14 +153,39 @@ async function submit() {
   st.res = d; go(result, d);
 }
 
+function chart(d) {
+  const P = d.checkins.slice(-12), W = 400, H = 270, L = 46, R = 46, TOP = 30, B = 58;
+  const iw = W - L - R, ih = H - TOP - B, m = d.chart.max, cuts = d.chart.cuts;
+  const x = i => L + (P.length === 1 ? iw / 2 : (i * iw) / (P.length - 1));
+  const y = s => TOP + ih - (s / m) * ih;
+  const edges = [0, ...cuts, m], fills = ['#e3f1f4', '#f3f0d9', '#fbe9cf', '#f6d9d6'];
+  const bands = fills.map((f, k) => `<rect x="${L}" y="${y(edges[k + 1])}" width="${iw}" height="${y(edges[k]) - y(edges[k + 1])}" fill="${f}"/>`).join('');
+  const guides = cuts.map(c => `<line x1="${L}" x2="${W - R}" y1="${y(c)}" y2="${y(c)}" stroke="#9fb3b9" stroke-dasharray="4 4"/><text x="${L - 6}" y="${y(c) + 5}" text-anchor="end" font-size="14" fill="#5b6b73">${c}</text>`).join('');
+  const line = P.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.score)}`).join(' ');
+  // label about four check-ins along the bottom; always include the last one, and drop its neighbour if too close
+  const every = Math.ceil(P.length / 4), last = P.length - 1;
+  const shown = P.map((_, i) => i).filter(i => i % every === 0);
+  if (shown[shown.length - 1] !== last) { if (last - shown[shown.length - 1] < every) shown.pop(); shown.push(last); }
+  const loc = st.lang === 'te' ? 'te-IN' : 'en-IN', day = p => new Date(p.ts * 1000).toLocaleDateString(loc, { day: 'numeric', month: 'short' });
+  const labels = shown.map((i, k) => `${k === 0 || day(P[i]) !== day(P[shown[k - 1]]) ? `<text x="${x(i)}" y="${H - 32}" text-anchor="middle" font-size="14" fill="#5b6b73">${day(P[i])}</text>` : ''}
+    <text x="${x(i)}" y="${H - 12}" text-anchor="middle" font-size="14" fill="#5b6b73">${fmt(T('checkin_n'), { n: P[i].n })}</text>`).join('');
+  const dots = P.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.score)}" r="5.5" fill="#2f6f7e"><title>${fmt(T('checkin_n'), { n: p.n })}: ${p.score}</title></circle>
+    <text x="${x(i)}" y="${y(p.score) - 11}" text-anchor="middle" font-size="15" font-weight="600" fill="#1d2b33">${p.score}</text>`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${T('chart_alt')}">${bands}${guides}
+    <path d="${line}" fill="none" stroke="#2f6f7e" stroke-width="2.5"/>${dots}${labels}</svg>
+    <p class="mute">${P.map(p => p.score).join(' \u2192 ')}</p>`;
+}
+
 function result(d) {
-  const trend = d.history.length > 1 ? `<p class="mute">${fmt(T('trend'), { scores: d.history.join(', ') })}</p>` : '';
+  const msg = d.trend === 'first' ? T('chart_first') : T('trend_' + d.trend);
+  const progress = `<h2 style="font-size:19px">${T('chart_title')}</h2>
+    <div class="box ${d.trend === 'worse' ? 'l2' : ''}"><p>${msg}</p></div>${d.checkins.length > 1 ? chart(d) : ''}`;
   show(`<h1>${T('result_title')}</h1>
   <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p>
   <p class="mute">${fmt(T('score_line'), { score: d.score })}</p></div>
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
   <h2 style="font-size:19px">${T('tips_title')}</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
-  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${trend}<p class="mute">${T('come_back')}</p>
+  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${progress}<p class="mute">${T('come_back')}</p>
   <button class="go" onclick="location.reload()">${T('new_check')}</button>`);
 }
 
