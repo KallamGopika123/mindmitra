@@ -5,6 +5,8 @@ All user-facing text lives in data/en.json and data/te.json (one file per langua
 import json, os, sqlite3, time
 from flask import Flask, request, jsonify
 
+from modules.safety import scan
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder="static", static_url_path="")
 DB = os.path.join(BASE, "screening.db")
@@ -153,8 +155,13 @@ def assess():
     except Exception:
         return jsonify(error="Invalid input."), 400
 
+    # Safety monitor: the optional note is scanned and never stored.
+    monitor = scan(str(d.get("note", "")))["risk"]
     item9 = ans[8] if inst == "phq" else 0
-    level, crisis, pts = final_level(inst, score, ctx, d.get("selfharm"), item9)
+    if monitor == "medium":
+        item9 = max(item9, 1)                       # treated like a PHQ-9 item 9 answer: crisis, at least moderate
+    selfharm = bool(d.get("selfharm")) or monitor == "high"   # explicit intent: crisis, severe
+    level, crisis, pts = final_level(inst, score, ctx, selfharm, item9)
 
     con = db()
     con.execute("INSERT INTO results VALUES(?,?,?,?,?,?)", (uid, time.time(), track, score, level, json.dumps(ctx)))
@@ -162,8 +169,15 @@ def assess():
     hist = [r[0] for r in con.execute("SELECT score FROM results WHERE uid=? ORDER BY ts", (uid,))]
     con.close()
     texts = result_texts(d.get("lang", "en"), track, level, ctx.get("trigger", ""), crisis)
-    return jsonify(score=score, level=level, track=track, crisis=crisis, risk_points=pts,
+    return jsonify(score=score, level=level, track=track, crisis=crisis, monitor=monitor, risk_points=pts,
                    history=hist, counselor=level >= 2, **texts)
+
+
+@app.post("/api/check_text")
+def check_text():
+    """Scan a piece of text right away. The text is not stored or logged."""
+    d = request.get_json(force=True, silent=True) or {}
+    return jsonify(risk=scan(str(d.get("text", "")))["risk"])
 
 
 @app.get("/")

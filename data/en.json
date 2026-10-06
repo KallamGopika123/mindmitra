@@ -31,7 +31,10 @@
   "come_back": "Come back in 2 weeks to see how things are changing.",
   "new_check": "Start a new check-in",
   "error_title": "Something went wrong",
-  "start_again": "Start again"
+  "start_again": "Start again",
+  "note_label": "Is there anything else you want to tell us? (optional)",
+  "note_hint": "We do not save what you write. You can write in English or Telugu.",
+  "note_alert": "We are worried about what you wrote. Please get help now."
  },
  "context": [
   {

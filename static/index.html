@@ -20,9 +20,9 @@ button,select,input{font:inherit;color:inherit}
 .opt{display:block;width:100%;text-align:left;margin:0 0 10px;padding:13px 16px;background:#fff;border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .opt:hover{border-color:var(--acc)}
 .go{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:13px 22px;cursor:pointer;margin-top:6px}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 label{display:block;margin:0 0 4px;font-size:15px;color:var(--mute)}
-select,input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-bottom:16px}
+select,input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-bottom:16px}
 .bar{height:6px;background:var(--line);border-radius:3px;margin:0 0 22px}.bar i{display:block;height:100%;background:var(--acc);border-radius:3px}
 .err{color:var(--crisis);font-size:15px;min-height:22px}
 .box{border-left:5px solid var(--acc);background:#fff;padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
@@ -44,6 +44,7 @@ localStorage.setItem('uid', uid);
 const st = { lang: localStorage.getItem('lang') || 'en', answers: [], draft: {}, selfharm: false, cur: null, res: null };
 const T = k => st.T[k];
 const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const show = html => { app.innerHTML = html; app.focus(); window.scrollTo(0, 0); };
 const go = (fn, ...a) => { st.cur = () => fn(...a); st.cur(); };
 
@@ -123,16 +124,29 @@ function field(f) {
 
 function context() {
   show(`<h1>${T('context_title')}</h1><p class="mute">${T('context_sub')}</p>${st.CTX.map(field).join('')}
+  <label for="note">${T('note_label')}</label>
+  <textarea id="note" rows="3" maxlength="1000" onchange="checkNote()">${esc(st.draft.note || '')}</textarea>
+  <p class="mute">${T('note_hint')}</p><div id="noteAlert"></div>
   <button class="go" onclick="submit()">${T('see_results')}</button>`);
+  if (st.draft.note) checkNote();
+}
+
+async function checkNote() {          // safety monitor runs as soon as the user leaves the box
+  const text = document.querySelector('#note').value, box = document.querySelector('#noteAlert');
+  st.draft.note = text;
+  if (!text.trim()) { box.innerHTML = ''; return; }
+  const d = await (await fetch('/api/check_text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })).json();
+  box.innerHTML = d.risk === 'none' ? '' : `<div class="crisis"><p>${T('note_alert')}</p><p>${st.CRISIS}</p></div>`;
 }
 
 async function submit() {
   const g = id => document.querySelector('#' + id).value;
   st.CTX.forEach(f => st.draft[f.id] = g(f.id));
+  st.draft.note = document.querySelector('#note').value;
   const ctx = { weeks: +st.draft.weeks, sleep: st.draft.sleep, trigger: st.draft.trigger, support: st.draft.support,
                 function: st.draft.function, substance: st.draft.substance, history: st.draft.history };
   const r = await fetch('/api/assess', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uid, age: st.age, answers: st.answers, context: ctx, selfharm: st.selfharm, lang: st.lang }) });
+    body: JSON.stringify({ uid, age: st.age, answers: st.answers, context: ctx, selfharm: st.selfharm, lang: st.lang, note: st.draft.note || '' }) });
   const d = await r.json();
   if (!r.ok) return show(`<h1>${T('error_title')}</h1><p>${d.error}</p><button class="go" onclick="location.reload()">${T('start_again')}</button>`);
   st.res = d; go(result, d);
