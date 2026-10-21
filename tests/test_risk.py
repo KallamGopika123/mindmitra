@@ -34,8 +34,14 @@ def test_context_never_lowers_the_level():
                 assert final_level(inst, score, ctx)[0] >= base_level(inst, score)
 
 
-def test_gds_escalation_works_too():
-    assert final_level("gds", 6, THREE)[0] == 2        # mild raised to moderate
+def test_gds_positive_screen_is_moderate_and_can_be_raised():
+    assert final_level("gds", 6, FEW)[0] == 2           # positive screen, no extra risk
+    assert final_level("gds", 6, THREE)[0] == 3         # 3 risk points raise it one step
+    assert final_level("gds", 3, THREE)[0] == 0         # below the cut-off stays minimal
+
+
+def test_gds_never_gives_mild():
+    assert {final_level("gds", s, FEW)[0] for s in range(16)} == {0, 2}
 
 
 def test_selfharm_yes_gives_crisis_and_severe():

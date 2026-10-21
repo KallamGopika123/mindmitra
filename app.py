@@ -5,11 +5,12 @@ All user-facing text lives in data/en.json and data/te.json (one file per langua
 import json, os, sqlite3, time
 from flask import Flask, request, jsonify
 
+from modules import reminders
 from modules.safety import scan
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder="static", static_url_path="")
-DB = os.path.join(BASE, "screening.db")
+DB = os.environ.get("MINDMITRA_DB", os.path.join(BASE, "screening.db"))
 
 # ---------- language files ----------
 LANGUAGES = ("en", "te")
@@ -52,7 +53,17 @@ MEANINGFUL_CHANGE = {"phq": 5, "gds": 2}
 # "Reliable" change, larger than measurement error: PHQ-9 about 6 points (MDC95 = 5.72, DEPRESSD PHQ collaboration);
 # GDS-15 about 4 points (MDC95 = 3.81, DEPRESSD GDS author group). Only a reliable rise can raise the risk level.
 RELIABLE_CHANGE = {"phq": 6, "gds": 4}
-CHART = {"phq": {"max": 27, "cuts": [5, 10, 15]}, "gds": {"max": 15, "cuts": [5, 9, 12]}}
+# Score cut-offs and the level each one reaches (0 minimal, 1 mild, 2 moderate, 3 severe).
+# PHQ-9: 5, 10 and 15 mark mild, moderate and severe (Kroenke et al., 2001).
+# GDS-15: ONE cut-off. A score of 5 or more is the usual positive screen (pooled sensitivity 0.89 and specificity 0.77,
+#   Pocklington et al., Int J Geriatr Psychiatry 2016). No validated mild/moderate/severe bands were found, so a positive
+#   screen is shown as level 2 ("think about talking to a counselor or doctor"). Review this cut-off with a counselor.
+#   Another grid is also in wide use (0-4 normal, 5-8 mild, 9-11 moderate, 12-15 severe, as recorded in LOINC), and some
+#   sources use 6 or higher, so sources disagree. One cut-off is the most honest choice until a counselor decides.
+CUT_LEVELS = {"phq": [(5, 1), (10, 2), (15, 3)], "gds": [(5, 2)]}
+MAX_SCORE = {"phq": 27, "gds": 15}
+CHART = {i: {"max": MAX_SCORE[i], "cuts": [c for c, _ in cl], "levels": [0] + [lv for _, lv in cl]}
+         for i, cl in CUT_LEVELS.items()}
 TRACKS = {"phq": ("teen", "adult"), "gds": ("older",)}   # scores from different questionnaires are never mixed
 
 
@@ -64,8 +75,11 @@ def track_for(age):
 
 
 def base_level(inst, score):
-    cuts = (5, 10, 15) if inst == "phq" else (5, 9, 12)
-    return sum(score >= c for c in cuts)
+    level = 0
+    for cut, reached in CUT_LEVELS[inst]:
+        if score >= cut:
+            level = reached
+    return level
 
 
 def risk_points(c):
@@ -248,6 +262,30 @@ def delete_data():
     con.commit()
     con.close()
     return jsonify(deleted=n)
+
+
+@app.post("/api/reminder")
+def set_reminder():
+    """Opt in to one reminder email. Only the email, language and due date are stored (no answers, no user id)."""
+    d = request.get_json(force=True, silent=True) or {}
+    email = d.get("email", "")
+    if not reminders.valid_email(email):
+        return jsonify(error="invalid_email"), 400
+    lang = d.get("lang") if d.get("lang") in LANG else "en"
+    reminders.add(DB, email, lang)
+    return jsonify(ok=True, days=reminders.REMINDER_DAYS)
+
+
+@app.get("/api/unsubscribe")
+def unsubscribe():
+    """Link inside every reminder email. Works the same for unknown tokens, so it reveals nothing."""
+    reminders.remove(DB, request.args.get("token", ""))
+    lang = request.args.get("lang", "en")
+    lang = lang if lang in LANG else "en"
+    return (f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>MindMitra</title></head>'
+            f'<body style="font:18px/1.7 sans-serif;max-width:520px;margin:40px auto;padding:0 20px">'
+            f'<p>{tr(lang)["ui"]["unsub_done"]}</p></body></html>')
 
 
 @app.get("/")

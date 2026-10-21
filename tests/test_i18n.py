@@ -92,7 +92,7 @@ def test_score_and_level_do_not_depend_on_language(client):
 def test_older_track_scoring_works_in_telugu(client):
     body = {"uid": "o", "age": 70, "answers": [0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1], "context": {}, "lang": "te"}
     d = client.post("/api/assess", json=body).get_json()
-    assert d["score"] == 15 and d["level"] == 3 and TELUGU.search(d["advice"])
+    assert d["score"] == 15 and d["level"] == 2 and TELUGU.search(d["advice"])
 
 
 def test_result_text_endpoint(client):

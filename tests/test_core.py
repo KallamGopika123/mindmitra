@@ -7,8 +7,9 @@ def test_phq_cutoffs():
 
 
 def test_gds_cutoffs():
-    scores = (0, 4, 5, 8, 9, 11, 12, 15)
-    assert [base_level("gds", s) for s in scores] == [0, 0, 1, 1, 2, 2, 3, 3]
+    # one cut-off: 5 or more is a positive screen, shown as level 2 (talk to a counselor or doctor)
+    scores = (0, 4, 5, 8, 12, 15)
+    assert [base_level("gds", s) for s in scores] == [0, 0, 2, 2, 2, 2]
 
 
 def test_age_tracks():

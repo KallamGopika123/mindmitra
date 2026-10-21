@@ -50,7 +50,14 @@
   "back": "Back",
   "delete_data": "Delete my saved scores",
   "delete_confirm": "Delete all your saved scores? This cannot be undone.",
-  "delete_done": "Your saved scores have been deleted."
+  "delete_done": "Your saved scores have been deleted.",
+  "reminder_title": "Want a reminder?",
+  "reminder_text": "We can send you one email in 2 weeks to remind you to check in again. We use your email only for this, and we do not save it with your answers.",
+  "reminder_label": "Your email address",
+  "reminder_button": "Remind me",
+  "reminder_ok": "Done. We will send one reminder in 2 weeks.",
+  "reminder_bad": "Please enter a valid email address.",
+  "unsub_done": "You will not get any more reminders."
  },
  "context": [
   {
@@ -262,5 +269,9 @@
   "loss": "Grief takes time. Think about joining a support group or talking to a counselor.",
   "health": "Tell your doctor how you feel, not only about your body."
  },
- "crisis": "If you are thinking about hurting yourself, please get help now. In India, call Tele-MANAS on 14416 (or 1800-89-14416). If you are in danger right now, call 112 or go to the nearest hospital."
+ "crisis": "If you are thinking about hurting yourself, please get help now. In India, call Tele-MANAS on 14416 (or 1800-89-14416). If you are in danger right now, call 112 or go to the nearest hospital.",
+ "email": {
+  "subject": "Time for your MindMitra check-in",
+  "body": "Hello,\n\nIt has been 2 weeks since your last check-in. A short check can show how things are changing.\n\nOpen MindMitra: {link}\n\nThis email does not contain any of your answers. If you are in danger right now, call 112. In India you can also call Tele-MANAS on 14416.\n\nTo stop reminders: {unsubscribe}\n"
+ }
 }

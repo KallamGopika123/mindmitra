@@ -53,8 +53,12 @@ def test_worsening_never_lowers_any_level():
 def test_chart_bands_match_scoring_cutoffs():
     for inst, info in m.CHART.items():
         assert info["max"] == {"phq": 27, "gds": 15}[inst]
-        for i, c in enumerate(info["cuts"]):
-            assert m.base_level(inst, c) == i + 1 and m.base_level(inst, c - 1) == i
+        edges = [0] + info["cuts"]
+        for k, lv in enumerate(info["levels"]):              # every band starts at the level it is coloured for
+            assert m.base_level(inst, edges[k]) == lv
+        for c in info["cuts"]:                               # and the cut-off itself is where the level changes
+            assert m.base_level(inst, c) != m.base_level(inst, c - 1)
+        assert len(info["levels"]) == len(info["cuts"]) + 1
 
 
 def test_instrument_of_and_tracks():
@@ -86,7 +90,7 @@ def check(client, n, uid="u1", age=21):
 def test_first_checkin_response(client):
     r = check(client, 4)
     assert r["trend"] == "first" and r["history"] == [4] and len(r["checkins"]) == 1
-    assert r["chart"] == {"max": 27, "cuts": [5, 10, 15]} and r["checkins"][0]["n"] == 1
+    assert r["chart"] == {"max": 27, "cuts": [5, 10, 15], "levels": [0, 1, 2, 3]} and r["checkins"][0]["n"] == 1
 
 
 def test_reliable_rise_raises_the_level_and_is_saved_in_history(client):
@@ -126,7 +130,7 @@ def test_older_track_history_is_kept_apart_from_phq(client):
     answers = lambda n: [k if i < n else 1 - k for i, k in enumerate(keyed)]
     body = {"uid": "u1", "age": 70, "answers": answers(0), "context": {}, "lang": "en"}
     first = client.post("/api/assess", json=body).get_json()
-    assert first["trend"] == "first" and first["chart"] == {"max": 15, "cuts": [5, 9, 12]}
+    assert first["trend"] == "first" and first["chart"] == {"max": 15, "cuts": [5], "levels": [0, 2]}
     second = client.post("/api/assess", json={**body, "answers": answers(5)}).get_json()
-    assert second["score"] == 5 and second["trend"] == "worse" and second["level"] == 2   # +5 on GDS-15 is reliable
+    assert second["score"] == 5 and second["trend"] == "worse" and second["level"] == 3   # positive screen (2), raised one step by a reliable +5
     assert [c["score"] for c in second["checkins"]] == [0, 5]
