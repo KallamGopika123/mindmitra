@@ -59,7 +59,11 @@
   "reminder_bad": "Please enter a valid email address.",
   "unsub_done": "You will not get any more reminders.",
   "progress_empty": "You have no saved scores yet. Finish a check-in to see your progress here.",
-  "delete_reminder_note": "Reminder emails are kept separately. To stop one, use the link inside the email."
+  "delete_reminder_note": "Reminder emails are kept separately. To stop one, use the link inside the email.",
+  "meter_title": "Where your score falls",
+  "factors_title": "What shaped your result",
+  "factors_hint": "Orange answers can raise your result. If three or more apply, your result goes up by one step. A big rise since last time can also raise it.",
+  "factors_none": "None of your answers raised your result."
  },
  "context": [
   {

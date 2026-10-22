@@ -30,6 +30,9 @@ select,input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
 .crisis{background:#fff;border-left:5px solid var(--crisis);padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
 li{margin-bottom:6px}
 svg.chart{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 8px}
+.factors{list-style:none;padding:0;margin:0 0 12px}
+.factors li{padding:8px 12px;margin:0 0 6px;background:#fff;border:1px solid var(--line);border-radius:8px;font-size:15px;line-height:1.5}
+.factors li.risk{border-color:var(--warn);background:#fbf3e2}
 footer{max-width:560px;margin:0 auto;padding:0 20px 40px;display:flex;gap:18px;flex-wrap:wrap}
 footer button{background:none;border:0;color:var(--acc);text-decoration:underline;cursor:pointer;padding:6px 0;font-size:15px}
 </style>
@@ -181,6 +184,38 @@ function chart(d) {
     <p class="mute">${P.map(p => p.score).join(' \u2192 ')}</p>`;
 }
 
+const BAND_FILL = ['#e3f1f4', '#f3f0d9', '#fbe9cf', '#f6d9d6'];
+const RISK = { weeks: v => v === '6', sleep: v => v === 'poor', support: v => v === 'none',
+               function: v => v === 'struggling', substance: v => v === 'yes', history: v => v === 'yes' };
+
+function meter(d) {                    // coloured bands with a marker at the user's score
+  const W = 400, H = 100, L = 8, R = 8, y0 = 40, h = 26, n = d.chart.max + 1, iw = W - L - R;
+  const x = s => L + (s / n) * iw, edges = [0, ...d.chart.cuts, n], lv = d.chart.levels;
+  const segs = edges.slice(0, -1).map((e, i) => {
+    const words = T('band_' + lv[i]).split(' '), cut = Math.ceil(words.length / 2);
+    const lines = words.length > 1 ? [words.slice(0, cut).join(' '), words.slice(cut).join(' ')] : words;
+    const cx = (x(e) + x(edges[i + 1])) / 2;
+    return `<rect x="${x(e)}" y="${y0}" width="${x(edges[i + 1]) - x(e)}" height="${h}" fill="${BAND_FILL[lv[i]]}" stroke="#9fb3b9"/>` +
+      lines.map((t, k) => `<text x="${cx}" y="${y0 + h + 16 + k * 13}" text-anchor="middle" font-size="11" fill="#5b6b73">${t}</text>`).join('');
+  }).join('');
+  const mx = x(d.score + 0.5);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${T('meter_title')}: ${d.score}">${segs}
+    <path d="M${mx - 7},${y0 - 14} L${mx + 7},${y0 - 14} L${mx},${y0 - 2} Z" fill="#1d2b33"/>
+    <text x="${mx}" y="${y0 - 20}" text-anchor="middle" font-size="15" font-weight="600" fill="#1d2b33">${d.score}</text></svg>`;
+}
+
+function factorsPanel() {              // the user's own answers, with the ones that can raise the result marked
+  if (!st.draft.weeks) return '';
+  let risks = 0;
+  const rows = st.CTX.map(f => {
+    const v = st.draft[f.id], risk = !!(RISK[f.id] && RISK[f.id](v)), t = (f.options.find(o => o.v === v) || {}).t || '';
+    risks += risk;
+    return `<li class="${risk ? 'risk' : ''}">${risk ? '\u25CF' : '\u25CB'} <strong>${f.label}</strong> ${t}</li>`;
+  }).join('');
+  return `<h2 style="font-size:19px">${T('factors_title')}</h2><ul class="factors">${rows}</ul>
+    <p class="mute">${risks ? T('factors_hint') : T('factors_none')}</p>`;
+}
+
 function reminderBox() {
   if (st.reminded) return `<div class="box"><p>${T('reminder_ok')}</p></div>`;
   return `<h2 style="font-size:19px">${T('reminder_title')}</h2><p>${T('reminder_text')}</p>
@@ -204,8 +239,9 @@ function result(d) {
   <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p>
   <p class="mute">${fmt(T('score_line'), { score: d.score })}</p></div>
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
+  <h2 style="font-size:19px">${T('meter_title')}</h2>${meter(d)}
   <h2 style="font-size:19px">${T('tips_title')}</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
-  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${progress}<div id="remBox">${reminderBox()}</div><p class="mute">${T('come_back')}</p>
+  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${factorsPanel()}${progress}<div id="remBox">${reminderBox()}</div><p class="mute">${T('come_back')}</p>
   <button class="go" onclick="location.reload()">${T('new_check')}</button>`);
 }
 
