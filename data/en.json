@@ -57,7 +57,9 @@
   "reminder_button": "Remind me",
   "reminder_ok": "Done. We will send one reminder in 2 weeks.",
   "reminder_bad": "Please enter a valid email address.",
-  "unsub_done": "You will not get any more reminders."
+  "unsub_done": "You will not get any more reminders.",
+  "progress_empty": "You have no saved scores yet. Finish a check-in to see your progress here.",
+  "delete_reminder_note": "Reminder emails are kept separately. To stop one, use the link inside the email."
  },
  "context": [
   {
