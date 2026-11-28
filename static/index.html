@@ -223,6 +223,70 @@ function reminderBox() {
   <p class="err" id="remMsg"></p><button class="go" onclick="setReminder()">${T('reminder_button')}</button>`;
 }
 
+function guidedSupport(d) {
+  if (d.level < 2 || d.crisis) return '';
+  return `<section class="box" aria-labelledby="supportTitle">
+    <h2 id="supportTitle" style="font-size:19px">${T('support_title')}</h2>
+    <p>${T('support_disclosure')}</p>
+    <div id="supportFlow" aria-live="polite"></div>
+    <p class="mute" id="supportVoiceStatus"></p>
+    <div id="supportVoiceActions" hidden>
+      <button class="opt" onclick="readSupport(['support_intro','support_prompt'])">${T('support_read')}</button>
+      <button class="opt" onclick="stopSupportVoice()">${T('support_stop')}</button>
+    </div>
+    <button class="go" id="supportStart" onclick="startGuidedSupport()">${T('support_start')}</button>
+  </section>`;
+}
+
+function startGuidedSupport() {
+  document.querySelector('#supportStart').hidden = true;
+  document.querySelector('#supportVoiceActions').hidden = false;
+  document.querySelector('#supportFlow').innerHTML = `<p>${T('support_intro')}</p><p>${T('support_prompt')}</p>
+    <button class="opt" onclick="chooseSupport('small')">${T('support_choice_small')}</button>
+    <button class="opt" onclick="chooseSupport('person')">${T('support_choice_person')}</button>
+    <button class="opt" onclick="chooseSupport('rest')">${T('support_choice_rest')}</button>`;
+}
+
+function chooseSupport(choice) {
+  const replies = {
+    small: 'support_reply_small',
+    person: 'support_reply_person',
+    rest: 'support_reply_rest'
+  };
+  const key = replies[choice];
+  if (!key) return;
+  document.querySelector('#supportFlow').innerHTML = `<p>${T(key)}</p><p>${T('support_finish')}</p>
+    <button class="opt" onclick="readSupport(['${key}','support_finish'])">${T('support_read')}</button>
+    <button class="opt" onclick="closeGuidedSupport()">${T('support_close')}</button>`;
+}
+
+function readSupport(keys) {
+  if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+    document.querySelector('#supportVoiceStatus').textContent = T('support_voice_error');
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(keys.map(k => T(k)).join(' '));
+  utterance.lang = st.lang === 'te' ? 'te-IN' : 'en-IN';
+  utterance.onerror = () => {
+    document.querySelector('#supportVoiceStatus').textContent = T('support_voice_error');
+  };
+  window.speechSynthesis.cancel();
+  document.querySelector('#supportVoiceStatus').textContent = '';
+  window.speechSynthesis.speak(utterance);
+}
+
+function stopSupportVoice() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  document.querySelector('#supportVoiceStatus').textContent = T('support_voice_stopped');
+}
+
+function closeGuidedSupport() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  document.querySelector('#supportFlow').innerHTML = '';
+  document.querySelector('#supportVoiceActions').hidden = true;
+  document.querySelector('#supportStart').hidden = false;
+}
+
 async function setReminder() {
   const email = document.querySelector('#rem').value.trim();
   const r = await fetch('/api/reminder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, lang: st.lang }) });
@@ -241,7 +305,7 @@ function result(d) {
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
   <h2 style="font-size:19px">${T('meter_title')}</h2>${meter(d)}
   <h2 style="font-size:19px">${T('tips_title')}</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
-  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${factorsPanel()}${progress}<div id="remBox">${reminderBox()}</div><p class="mute">${T('come_back')}</p>
+  ${d.counselor ? `<p>${T('counselor_note')}</p>` : ''}${guidedSupport(d)}${factorsPanel()}${progress}<div id="remBox">${reminderBox()}</div><p class="mute">${T('come_back')}</p>
   <button class="go" onclick="location.reload()">${T('new_check')}</button>`);
 }
 

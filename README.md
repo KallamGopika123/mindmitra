@@ -13,6 +13,7 @@ An age-adaptive, multilingual (English and Telugu) web app for **depression scre
 - **Risk levels.** The validated score gives the base level. Context answers (duration, sleep, support, and so on) or a reliable rise since the last check-in can raise a mild or moderate level by one step, and nothing ever lowers it.
 - **Plain language, two languages.** English and Telugu on every screen, switchable at any time. All text lives in `data/en.json` and `data/te.json`.
 - **Visual feedback.** A score meter, a "what shaped your result" panel, and a progress chart across check-ins.
+- **Guided support.** For elevated non-crisis results, users can choose a small next step and optionally hear a fixed script read aloud by their device. It is not a live call, does not listen, and is not a therapist.
 - **Privacy.** No names, phone numbers or accounts. Results are stored under a random anonymous ID, the optional note is never stored, and users can delete their saved scores.
 - **Reminders.** Opt-in email reminder 14 days later, sent once, with an unsubscribe link. Reminder emails are stored separately and cannot be linked to anyone's scores.
 
@@ -126,6 +127,7 @@ Run `send_reminders.py` once a day with Windows Task Scheduler or a cron job.
 - Screening only. It cannot confirm or rule out depression.
 - Telugu text, plain-English wording, safety phrase lists, cut-offs and trend settings need review by a counselor or psychology expert.
 - Phrase lists miss indirect wording and flag some harmless sentences.
+- The guided support is a short scripted exercise, not an AI agent, live call, or emergency service. Read-aloud uses the browser or device voice feature; its handling depends on that device.
 - The teen track uses PHQ-9 items. The official PHQ-A wording should be used before final submission.
 - GDS-15 uses a single cut-off because sources disagree about severity bands.
 - Not tested with real patients. Test only with consenting adult volunteers.
