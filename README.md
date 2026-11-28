@@ -56,6 +56,10 @@ static/
 tests/                  Automated tests (pytest)
 ```
 
+## Project documentation
+
+Start with the [documentation index](DOCS/00-INDEX.md). Documents are grouped by project lifecycle; each states whether it describes current behavior or a proposal.
+
 ## How the risk level is decided
 
 | Step | Rule |
