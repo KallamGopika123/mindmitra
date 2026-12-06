@@ -1,6 +1,6 @@
 # MindMitra Product Requirements Document
 
-**Status:** Draft baseline | **Last updated:** 2026-11-28 | **Product owner:** TBD | **Review note:** This is a wellbeing-screening product, not a clinically validated service.
+**Status:** Draft baseline | **Last updated:** 2026-12-06 | **Product owner:** TBD | **Review note:** This is a wellbeing-screening product, not a clinically validated service.
 
 ## 1. Product summary
 
@@ -29,8 +29,8 @@ The app must not assume that a score explains a person's experience. Check-ins a
 - Replacing a clinician, counselor, trusted person, crisis hotline, or emergency response.
 - Predicting suicide or self-harm risk with clinical reliability.
 - Storing names, phone numbers, or optional free-text notes with screening results.
-- Automatically contacting a user, their contacts, or emergency services.
-- Providing a live AI voice agent. Voice-agent integration is on hold pending product and platform decisions; see [the agent blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md).
+- Contacting a user without explicit opt-in, or contacting their contacts or emergency services.
+- Providing a live AI voice call in the current product baseline. An opt-in post-screening follow-up is a proposed future capability, not implemented or approved for launch; see [the agent blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md).
 
 ## 5. Product capabilities in the current baseline
 
@@ -42,7 +42,13 @@ The app must not assume that a score explains a person's experience. Check-ins a
 - Anonymous browser ID for progress history and a delete-history action.
 - Optional 14-day email reminder with unsubscribe support.
 
-## 6. Success measures (proposed)
+## 6. Proposed future follow-up (not in the current baseline)
+
+The current product direction for a future voice feature is an outbound AI follow-up requested by the user after screening. It would use only a minimum, consented summary and necessary safety context. The backend would apply eligibility rules and initiate the call through a telephony provider; the LLM would join only after the person answers and reconfirms consent. The LLM would provide bounded support, not diagnosis, risk scoring, treatment, or emergency response.
+
+This proposal does not add a calling capability to the current MVP or authorize implementation. Emergency handling, age eligibility, human escalation, providers, client platform, contact verification, and retention remain open. The proposed initial pilot is adults-only and limited to non-urgent follow-ups, pending approval.
+
+## 7. Success measures (proposed)
 
 Measure product usability and reliability, not treatment outcomes:
 
@@ -54,7 +60,7 @@ Measure product usability and reliability, not treatment outcomes:
 
 Targets, measurement methods, and a review owner are TBD. Do not claim improved mental-health outcomes without an appropriate study.
 
-## 7. Constraints and assumptions
+## 8. Constraints and assumptions
 
 - Current client: browser-based HTML/CSS/JavaScript served by Flask.
 - Current backend: Python/Flask; persistence: SQLite.
@@ -63,10 +69,10 @@ Targets, measurement methods, and a review owner are TBD. Do not claim improved 
 - Telugu wording, modified/plain-language question text, thresholds, and safety phrases require qualified review.
 - Deployment platform, production data-retention policy, and public launch plan are not defined.
 
-## 8. Open decisions
+## 9. Open decisions
 
 - Intended launch platform and hosting environment.
-- Whether a future voice agent is in scope, its provider/model, age eligibility, and consent wording.
+- Telephony, speech, and LLM providers; target region; age eligibility; consent wording; and call timing/retry policy for the proposed follow-up.
 - Qualified clinical and Telugu-language reviewers.
 - Production access controls, retention limits, backup policy, and incident-response owner.
 - Final product success targets and accessibility standard.

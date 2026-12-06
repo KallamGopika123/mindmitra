@@ -1,6 +1,6 @@
 # MindMitra Architecture
 
-**Status:** Current-state architecture; future deployment details are open | **Last updated:** 2026-11-28 | **Owner:** TBD
+**Status:** Current-state architecture with a proposed voice follow-up | **Last updated:** 2026-12-06 | **Owner:** TBD
 
 ## 1. System context
 
@@ -52,22 +52,27 @@ The current app is a browser-based Flask application. The repository does not co
 - Safety scanning is phrase-based; it can miss indirect language and flag benign/negated text. It is not a clinical risk assessment.
 - The app uses user-provided notes only for the current request; infrastructure logging and deployment behavior must be reviewed separately.
 
-## 5. Voice-agent architecture status
+## 5. Proposed AI calling follow-up (not implemented)
 
-The provider/client integration is on hold. The platform-neutral behavior design is in [MINDMITRA_AGENT_BLUEPRINT.md](MINDMITRA_AGENT_BLUEPRINT.md). No live microphone transport, provider credential endpoint, agent model selection, or conversation tool gateway exists in this repository.
+The proposed direction is an outbound, user-requested AI follow-up after screening. The detailed product and safety proposal is in [MINDMITRA_AGENT_BLUEPRINT.md](MINDMITRA_AGENT_BLUEPRINT.md). No calling endpoint, call queue, telephony provider, speech service, or LLM integration currently exists.
 
-When approved, the planned boundary is:
+The proposed boundary is:
 
 ```text
-Chosen client → MindMitra backend → short-lived provider session
-                         └→ allowlisted tools only, if later approved
+Browser → existing assessment → result and safety information
+   └→ explicit call opt-in → MindMitra backend eligibility gate
+                              → queued call job → outbound-call worker
+                              → telephony provider → answered call
+                              → speech service + constrained LLM
 ```
 
-The client platform, provider session contract, authorization/rate limits, audio/transcript retention, and any resource catalog must be decided before implementation.
+The backend, not the LLM, owns consent, eligibility, call scheduling, call status, and safety transitions. The LLM may support a bounded conversation only after the person answers and reconfirms consent. It must not place calls, perform screening-risk decisions, or invoke emergency services.
+
+An urgent safety signal must not cause an automatic AI call. The emergency path, eligibility policy, age scope, client platform, providers, data retention, and any human handoff remain open and block launch. The current browser-generated UID is not authentication; it cannot by itself authorize a call request.
 
 ## 6. Architecture decisions and open items
 
 - Current baseline is Flask + browser JavaScript + SQLite.
 - English and Telugu content is kept outside Python in JSON files.
-- Voice integration is not assumed to be Android or web until the product owner decides.
+- The proposed voice follow-up is not part of the current application; web/Android client choice remains open.
 - See [Project Plan and Decision Log](../05-project-management/PROJECT_PLAN_DECISION_LOG.md) for status and owners.

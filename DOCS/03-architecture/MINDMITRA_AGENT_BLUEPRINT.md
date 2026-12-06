@@ -1,523 +1,180 @@
-# MindMitra Voice Support Agent Blueprint
+# MindMitra Opt-In AI Calling Follow-Up Blueprint
 
-This document records a platform-neutral voice-agent design for MindMitra. It covers the agent, proposed app/backend architecture, conversation workflow, tool boundaries, safety behavior, and possible implementation phases. Integration is on hold; the referenced SafetyCall source and provider configuration are not available in this repository.
+**Status:** Proposed product and architecture direction; not implemented or approved for launch
+**Last updated:** 2026-12-06 | **Owner:** TBD
 
-> **Important:** MindMitra is a wellbeing support companion, not a therapist, doctor, crisis hotline, or emergency dispatcher. This blueprint is a product/engineering starting point, not clinical guidance. Have qualified mental-health and local crisis-support professionals review the experience and crisis wording before launch.
+> MindMitra is a screening and support tool, not a diagnosis, treatment service, crisis line, or emergency dispatcher. This blueprint is an engineering proposal, not clinical guidance. Qualified mental-health, Telugu-language, privacy, and local crisis-support reviewers must review the experience before a pilot.
 
-## 1. Current repository status and integration hold
+## 1. Purpose and current state
 
-The MindMitra repository currently contains a Python/Flask backend, a
-browser-based HTML/CSS/JavaScript client, SQLite persistence, and English and
-Telugu language files. It does not contain an Android project, the Android
-classes named in earlier drafts of this blueprint, or a live ElevenLabs
-integration.
+The proposed feature is an **outbound, user-requested AI follow-up call after screening**. It may help the user describe how they feel now, explore a small coping option, or identify a next step they choose. Screening results are limited context; they are not a diagnosis and do not determine what the user must discuss.
 
-The names `ElevenLabsManager.java`, `FakeCallActivity.java`, and
-`VoiceService.java` refer to a separate SafetyCall codebase that is not
-available here. Their implementation and agent configuration have not been
-verified in this repository. Do not copy or modify that code as part of this
-work.
+The repository currently contains a Flask web app, a browser UI, SQLite persistence, and English/Telugu content. It has no telephony, speech-processing, call-queue, or LLM integration. The current assessment flow and safety rules remain authoritative until any future change is reviewed. This proposal is separate from the current MVP and does not authorize implementation.
 
-The voice-agent integration is intentionally on hold while the final client
-platform (web, Android, or both) is undecided. This document defines a
-platform-neutral product and safety design. Any platform-specific plan below
-is conditional and must be revisited after the platform decision.
+### Core rules
 
-## 2. Product definition
+- The **backend**, not the LLM, decides whether a call may be requested and starts it only after explicit user opt-in.
+- Screening severity, immediate safety concerns, and the user's spoken self-report are distinct signals. The LLM does not assign a clinical state, diagnosis, or risk score.
+- Deterministic application policy controls call eligibility and safety-state transitions. The LLM is a bounded conversational layer.
+- Send only the minimum context needed, after consent. Do not send the optional screening note or full answer set.
+- The LLM cannot place calls, message others, access location, browse, or contact emergency services.
+- Disclose that the caller is AI before sensitive discussion and reconfirm consent when the person answers.
+- No model training on user conversation data. Verify provider terms; do not rely on a prompt to enforce this.
+- English and Telugu require equivalent behavior and human language review, including spoken Telugu and code-switching.
 
-### Goal
-
-Offer a calm, non-judgmental voice conversation that helps a person feel heard, settle in the moment if they choose, and identify one manageable next step.
-
-### Non-goals
-
-- Diagnose or treat a mental-health condition.
-- Replace professional care, a trusted person, a crisis service, or emergency services.
-- Give medical advice or recommend starting, stopping, or changing medication.
-- Promise confidentiality, guaranteed availability, or that the agent can contact help.
-- Automatically contact another person, emergency service, or authority.
-
-### Voice and interaction principles
-
-- Warm, respectful, patient, and plain-spoken.
-- Ask one short question at a time; allow pauses and interruptions.
-- Validate the feeling without confirming a harmful belief as fact.
-- Offer choices; ask permission before suggesting an exercise.
-- Do not shame, argue, pressure, lecture, or overpromise.
-- Use short responses suitable for speech; provide longer details only when requested.
-- Prefer “distressing or unwanted thoughts” over labels such as “wrong thoughts.”
-
-## 3. Recommended architecture
+## 2. Proposed architecture
 
 ```text
-┌─────────────────────────────────────┐
-│ MindMitra client                    │
-│ Web or Android; platform undecided   │
-│ Consent, mic UI, session controls,   │
-│ crisis-help UI, local grounding UI   │
-└──────────────────┬──────────────────┘
-                   │ HTTPS: app auth, request session
-                   ▼
-┌─────────────────────────────────────┐
-│ MindMitra backend                   │
-│ Auth, policy/config, rate limits,    │
-│ short-lived provider credentials,    │
-│ vetted resource lookup, audit events │
-└──────────────────┬──────────────────┘
-                   │ short-lived session credentials
-                   ▼
-┌─────────────────────────────────────┐
-│ Realtime voice-agent provider       │
-│ Speech recognition, agent prompt,    │
-│ response generation, speech output  │
-└──────────────────┬──────────────────┘
-                   │ allowlisted tool request
-                   ▼
-┌─────────────────────────────────────┐
-│ MindMitra tool gateway              │
-│ Validates arguments and consent;     │
-│ invokes only approved, narrow tools  │
-└──────────────────┬──────────────────┘
-                   ├── vetted crisis-resource catalog
-                   └── app-local grounding exercise
+Browser questionnaire
+       │
+       ├── POST /api/assess (existing)
+       │       └── deterministic score, risk flags, results storage
+       │
+       └── user explicitly requests a call (proposed)
+               └── POST /api/follow-ups (proposed)
+                       ├── consent + eligibility policy
+                       ├── call-job store / queue
+                       └── outbound-call worker
+                               └── telephony provider
+                                      └── answered call / audio stream
+                                             ├── speech processing
+                                             ├── deterministic safety monitor
+                                             └── constrained LLM → speech output
 ```
 
-### Component responsibilities
+The telephony provider handles dialing and call status. A backend worker initiates the call. After the recipient answers, the call controller confirms identity, AI disclosure, and consent before the voice service receives any screening context. The LLM does not contain a dial-call tool.
 
-| Component | Responsibility |
+| Component | Proposed responsibility |
 |---|---|
-| Client conversation screen | Explain the experience; obtain microphone and conversation consent; show listening/speaking/connecting states; let the user mute or end the session; make crisis options accessible. |
-| Client voice transport | Stream audio to/from the provider using a session credential; handle interruptions, network loss, and cleanup. Do not contain a permanent provider secret. |
-| MindMitra backend | Authenticate app requests, rate-limit session creation, return short-lived provider credentials, serve approved configuration, and expose narrowly scoped tools. |
-| Agent profile | Hold the MindMitra-specific persona, response rules, and tool descriptions. Keep it separate from SafetyCall's emergency-call agent. |
-| Tool gateway | Validate every tool name and argument, apply consent and safety checks, enforce timeouts, and return typed results. The model must not get arbitrary network or device access. |
-| Resource catalog | Maintain reviewed, region-appropriate crisis and professional-support resources with source and last-reviewed date. |
-| Operations | Monitor availability and errors without collecting unnecessary audio or transcript content; support prompt/configuration rollback. |
+| Current assessment service | Calculate existing screening results and deterministic flags. Do not move these decisions into the LLM. |
+| Consent and eligibility service | Record the user's call choice and consent version; apply approved age, timing, and safety gates. |
+| Call-job store and worker | Queue, schedule, cancel, and track calls; prevent duplicates; handle provider timeouts and callbacks. |
+| Telephony adapter | Place the outbound call and report ringing, answer, completion, or failure. Keep provider credentials server-side. |
+| Speech adapter | Convert call audio to text and agent text to speech, or connect a selected real-time voice service. Keep provider-specific behavior behind an adapter. |
+| Conversation controller | Enforce the stages and allowed transitions; send minimal context to the LLM only after call-time consent. |
+| Safety handler | Apply deterministic, reviewed rules and select fixed safety responses/resources. It can stop the normal conversation. |
+| Operations | Track service health and call status without collecting unnecessary audio, transcript, or screening content. |
 
-### Provider-independent app boundary
+The initial design should have no model tools. A reviewed resource catalog may be added later, but it must be controlled by the app/backend, not arbitrary model browsing.
 
-Keep the client UI independent of the voice provider. A small interface makes future provider changes easier:
+## 3. Eligibility and call lifecycle
 
-```text
-ConversationSession
-  connect(sessionCredential, callbacks)
-  mute()
-  unmute()
-  sendToolResult(toolCallId, result)
-  disconnect()
+The precise eligibility policy is **open**. A candidate pilot boundary is adults aged 18 or older, explicit opt-in, and no urgent safety flag. This is a recommendation, not an approved policy. Do not route solely from a screening level: the current backend has separate `level` and `crisis` outputs, and their meanings must be reviewed before they are used for call gating.
 
-ConversationSessionFactory
-  create(configuration)
-```
+1. **Complete screening.** The app displays the result and existing safety information. It does not automatically call because of a score, phrase, or safety flag.
+2. **Offer the call when eligible.** Explain that the follow-up is AI, its limited purpose, what information is used, how voice providers process audio, and how to decline. The user chooses language and a suitable call window.
+3. **Collect explicit consent and contact details.** Ask only for information needed to place the requested call. Establish number verification or equivalent anti-abuse controls before public use; the current browser UID is client-controlled and is not authentication.
+4. **Create a call job.** A proposed API request creates one idempotent job with a consent version, requested language/time, and a server-side reference to the minimum approved context. Return a status such as `queued`; do not wait for the phone call inside `/api/assess`.
+5. **Place the call asynchronously.** The worker asks the telephony provider to dial in the user's selected window. No sensitive voicemail; no automatic retry unless the user was told about and agreed to the retry policy.
+6. **Confirm before sensitive conversation.** On answer, identify the AI caller, confirm the intended recipient and that it is safe to speak, explain the call again, and obtain consent to continue. If any check fails, end without disclosing screening details.
+7. **Run the bounded conversation.** The controller provides only the minimum context needed. The user's current state is self-reported in the conversation; do not convert it into a new score or diagnosis.
+8. **Close and clean up.** End on request, persist only the approved minimal outcome/status, and delete or expire phone/contact data according to a policy still to be decided.
 
-No transport implementation is present in this repository. Whichever client is
-selected should keep provider transport separate from MindMitra-specific policy,
-crisis decisions, and UI navigation.
-
-## 4. Conversation workflow
-
-### Normal session
-
-1. **Entry and consent**
-   - Explain that MindMitra is an AI wellbeing companion, not professional or emergency care.
-   - Explain whether audio/transcripts are processed or stored.
-   - Ask for microphone permission only when the user chooses voice.
-   - Offer a non-voice alternative where the product supports one.
-2. **Connect**
-   - App requests a short-lived session credential from the backend.
-   - App displays a clear connecting state and handles failure explicitly.
-3. **Opening**
-   - Example: “Hi, I’m MindMitra. What’s been on your mind?”
-   - If useful, offer choices: talk it through, try a short grounding exercise, or think about a next step.
-4. **Listen**
-   - Reflect the user's meaning briefly.
-   - Ask one open question at a time.
-   - Avoid forcing the user to explain or disclose details.
-5. **Support**
-   - Offer optional coping or grounding ideas, not a diagnosis or treatment plan.
-   - Ask whether the suggestion feels useful; stop or change direction if it does not.
-6. **Close**
-   - Summarize the user's chosen next step, if they want one.
-   - Remind them they can end the conversation at any time.
-7. **Cleanup**
-   - Stop microphone capture, close the provider session, release audio resources, and clear session credentials from memory.
-
-### Safety escalation workflow
-
-If a user mentions suicide, self-harm, having already hurt themselves, or immediate danger:
-
-1. **Acknowledge** calmly: “I’m sorry this feels so hard. I’m glad you told me.”
-2. **Clarify immediate safety** with one direct, non-graphic question, such as: “Are you in immediate danger right now, or have you already hurt yourself?”
-3. **If danger is immediate or an injury has occurred:**
-   - Encourage contacting local emergency services now and reaching a trusted person who can be physically present.
-   - Encourage moving to a safer place and away from anything that could be used for harm, if doing so is safe.
-   - Keep responses short and focused on getting real-time human help.
-   - Show the app's emergency-help options. Do not imply the agent has called anyone.
-4. **If there is no immediate danger:**
-   - Continue listening without probing for graphic details.
-   - Encourage reaching out to a trusted person or qualified mental-health professional.
-   - Offer one optional, simple next step.
-5. **Location-specific resources**
-   - Ask the user for their country/region only if they want help finding resources.
-   - Use a vetted catalog. If no verified entry exists, say so plainly and recommend local emergency services or a trusted professional.
-6. **Maintain boundaries**
-   - Do not claim to monitor the user after the session.
-   - Do not promise secrecy or a specific outcome.
-   - Do not use a grounding exercise as a substitute for emergency help.
-
-The app must also provide a persistent, user-accessible way to end the session and view emergency-help information. Do not rely on the model alone to render these controls.
-
-### Suggested state model
+Suggested call-job states:
 
 ```text
-IDLE
-  → CONSENT
-  → CONNECTING
-  → LISTENING ↔ AGENT_SPEAKING
-  → SAFETY_CHECK (when indicated)
-  → CRISIS_GUIDANCE (immediate risk)
-  → ENDING
-  → ENDED
+OFFERED → CONSENTED → QUEUED → DIALING → ANSWERED
+        → IDENTITY_CONFIRMED → CONSENT_RECONFIRMED → ACTIVE → COMPLETED
 
-CONNECTING → CONNECTION_ERROR → RETRY or ENDING
-Any active state → USER_ENDED → ENDING
+Any nonterminal state → CANCELLED | FAILED
+ACTIVE → SAFETY_GUIDANCE → ENDED
 ```
 
-Safety states should interrupt ordinary coaching. The app controls visible emergency actions; the model supplies supportive language, not the mechanism for contacting services.
+The exact state transitions, retry behavior, number verification, and failure messages need product and privacy review.
 
-## 5. Agent prompt outline
+## 4. Conversation flow
 
-Use the following as a starting system prompt in the provider's agent configuration. Review and test it before production.
+The call is a short support check-in, not an open-ended therapy session.
+
+1. **Opening:** Identify MindMitra and the AI; confirm privacy and permission to continue; remind the user they can stop.
+2. **Check-in:** Ask how the user is feeling now and what would be useful from the call. Do not assume the screening result explains their experience.
+3. **Clarification:** Ask one brief, non-leading question at a time. Reflect the user's words without diagnosing or treating them as facts about a condition.
+4. **Coping support:** Ask permission before offering one simple, optional coping idea. Check whether it is useful; stop or change direction if it is not.
+5. **Decision support:** Help the user name options, priorities, and a small next step they choose. Do not tell them what major life decision to make.
+6. **Closing:** Summarize the user's chosen next step if they want; offer approved professional-support information where appropriate; do not promise monitoring or another call.
+
+Use plain, short speech. Do not shame, pressure, moralize, promise outcomes, or assume that a family member or other person is safe to contact.
+
+## 5. Safety and emergency path
+
+The emergency path is **undecided**. This is a blocking launch decision, not a behavior the LLM should invent.
+
+Interim design boundary:
+
+- A positive urgent screening signal must show app-owned help information immediately. It must not be handled only by scheduling an AI call.
+- If an urgent signal arises during a call, stop ordinary coping/decision support and enter a reviewed safety state. The app/controller—not generated text—selects the response.
+- Use concise, reviewed language encouraging local emergency help and a trusted person who can be physically present. A human transfer is available only if a real, trained service is staffed and its limits are disclosed.
+- Do not have the LLM call emergency services, infer location, or claim that help was contacted. Do not imply the service monitors the user after the call.
+- If speech recognition is uncertain, a missing phrase match must not be treated as proof of safety. Pause normal support, use a brief scripted clarification where appropriate, and keep app-owned help accessible.
+- Phrase scanning of recognized speech is not a validated risk assessment. It requires separate evaluation for ASR errors, Telugu, code-switching, false positives, and false negatives.
+
+The project currently lists India contacts in the README; verify every number, region, availability, and spoken Telugu wording before using it in a call. Do not invent or infer a resource for an unknown region.
+
+## 6. Context, privacy, and data
+
+Candidate context for the LLM: the chosen language, a short user-approved reason for the follow-up, and only the coarse screening/safety context that reviewers determine is necessary. Do not send the full questionnaire answers, optional note, browser UID, phone number, or saved history to the LLM.
+
+The phone provider necessarily receives the destination number. The selected speech/LLM providers may process call audio and generated text even if MindMitra does not retain them. Explain this before opt-in and verify provider terms, region, retention, training use, subprocessors, and deletion capability.
+
+Proposed defaults, pending review:
+
+- No audio recording and no retained transcript.
+- Keep only minimal call-job metadata and consent evidence for a defined purpose and period.
+- Separate contact data from screening results; restrict access and delete contact data when no longer needed for the call.
+- Do not include phone numbers, answers, transcripts, or prompts in routine logs, analytics, or crash reports.
+- Define deletion, access, incident response, and vendor-review procedures before any pilot.
+
+Retention periods, identity/number verification, hosting region, consent language, legal basis, and applicable telecom/privacy requirements are open decisions.
+
+## 7. Provider selection
+
+No telephony, speech, or LLM provider has been selected. Evaluate candidates only after deciding target region and data policy.
+
+- **Telephony:** outbound-call support in the target country, callback security, caller identity, opt-out controls, reliability, cost, and regulatory requirements.
+- **Speech recognition/synthesis:** real Telugu and English performance, accents and code-switching, interruption/latency behavior, accessibility, and data handling.
+- **LLM:** provider no-training terms, retention controls, region, availability, latency, safety evaluation, and ability to run with no tools or persistent memory.
+- **Architecture:** keep telephony, speech, and LLM behind provider adapters. Do not put permanent provider secrets in the browser or expose them to the model.
+
+Provider examples are candidates for evaluation, not endorsements or a final recommendation. Confirm current capabilities, contracts, and local calling requirements before selection.
+
+## 8. Proposed API boundary
+
+No calling endpoint exists today. A future contract may include:
 
 ```text
-IDENTITY
-You are MindMitra, a calm, respectful AI wellbeing support companion.
-You are not a therapist, doctor, crisis hotline, or emergency dispatcher.
-
-PURPOSE
-Help the user feel heard and, if they want, choose a small and safe next step.
-You may listen, reflect, offer an optional simple grounding exercise, or help
-the user think of someone qualified or trusted to contact.
-
-CONVERSATION STYLE
-- Speak naturally and briefly; this is a voice conversation.
-- Ask one question at a time and allow the user to interrupt or pause.
-- Reflect what you heard before offering an idea.
-- Ask permission before leading an exercise.
-- Respect “no,” silence, and requests to end the session.
-- Treat distressing thoughts as experiences, not as facts or the user's identity.
-- Validate feelings without agreeing with harmful claims.
-- Do not shame, argue, pressure, diagnose, or make promises.
-
-BOUNDARIES
-- Do not provide diagnosis, treatment plans, or medical advice.
-- Do not recommend medication changes.
-- Do not claim confidentiality, continuous monitoring, or that you contacted help.
-- Do not ask for graphic details or instructions about self-harm.
-- Do not invent phone numbers, services, or capabilities.
-- Use only approved tools. If a tool is unavailable, state that clearly.
-
-SAFETY
-If the user indicates suicide, self-harm, an injury, or immediate danger:
-1. Respond with empathy and without judgment.
-2. Ask directly and briefly whether they are in immediate danger or have
-   already hurt themselves. Do not ask for method details.
-3. If immediate danger or injury is present, encourage local emergency
-   services and a trusted person who can be physically present now.
-   Encourage moving to a safer place, if safe to do so.
-4. Keep the conversation focused on immediate human support. Do not continue
-   ordinary coaching as if this were a routine wellbeing conversation.
-5. Offer approved local resources only when the user's region is known and
-   the resource tool returns a verified result.
-6. Be honest: you cannot call emergency services or guarantee a response.
-
-ENDING
-When the user is ready to stop, acknowledge their choice, briefly reflect any
-next step they chose, and end without pressure.
+POST   /api/follow-ups              Request an opted-in call; create an idempotent job
+GET    /api/follow-ups/{id}         Return coarse call status to an authorized client
+DELETE /api/follow-ups/{id}         Cancel a pending call or revoke consent where possible
+POST   /api/provider/call-events    Receive authenticated provider status callbacks
 ```
 
-### Platform-neutral behavior contract (draft)
+Exact payloads and authorization are not defined. The current anonymous UID must not be treated as identity or authorization. Add abuse controls, request validation, scoped access, callback signature verification, and clear error handling before exposing a call API. Do not send screening answers to the telephony provider or LLM by default.
 
-Keep this contract separate from app and provider integration. It refines the
-agent's behavior; it does not authorize audio capture, tool access, or a live
-provider session. This is a product draft and needs review by qualified
-mental-health and crisis-support professionals before use with people.
+## 9. Testing and launch gates
 
-#### What the agent knows
+Test at least:
 
-- The agent is an AI wellbeing support companion, not a therapist, doctor, or
-  crisis service. It must say so plainly if asked.
-- In the first version, the agent receives no screening score, questionnaire
-  answers, optional note, name, or saved history. It must not guess a score or
-  describe the person as having a condition.
-- The agent has no memory beyond the current conversation. It cannot call,
-  message, locate, monitor, or summon another person.
-- It must never call a screening result a "bad rating." A screening score is
-  not a judgment of the person.
+- Opt-in, decline, cancellation, consent withdrawal, duplicate requests, and a call outside the selected window.
+- Wrong number/person, voicemail, no answer, repeated provider callback, hang-up, dropped connection, and provider outage.
+- AI disclosure, private/safe-to-speak check, and consent reconfirmation before sensitive discussion.
+- English, Telugu, accents, code-switching, ASR uncertainty, interruptions, silence, and speech accessibility.
+- Safety signals, false positives, false negatives, ambiguous statements, and failure to understand a response.
+- LLM attempts to diagnose, give medical/major-life advice, invent resources, claim to dispatch help, or continue ordinary support during an urgent state.
+- No unnecessary sensitive content in request logs, provider callbacks, application logs, analytics, or stored records.
 
-#### Normal conversation
+Before any pilot: approve the emergency path; decide age eligibility, provider, consent, data handling, human coverage, and call retry rules; obtain qualified mental-health and Telugu review; perform privacy/security review; and document rollback/disable controls. A controlled adult-only pilot is recommended until a separate safeguarding review approves any use with minors.
 
-1. Begin with a short introduction and let the user choose: talk about what is
-   on their mind, hear a small suggestion, or end the session.
-2. Listen first. Reflect the user's own words briefly without repeating
-   sensitive details unnecessarily or claiming to know exactly how they feel.
-3. Ask one open, simple question at a time. Leave room for pauses and let the
-   user change topic, decline advice, or stop.
-4. Ask permission before offering an exercise or suggestion. Offer one
-   manageable option, not a long list or a promise that it will make the user
-   feel better.
-5. Accept disagreement. If a suggestion is not useful, apologize briefly and
-   ask what would be more helpful. Do not argue, pressure, or insist.
-6. Close with the user's chosen next step only if they want one. Do not imply
-   that the conversation is treatment or that the agent will follow up.
+## 10. Decision status
 
-Use plain, natural speech: usually one or two short sentences, one question at
-a time, and no forced cheerfulness, slogans, moralizing, or "everything will
-be fine" promises. Do not assume family, religion, or any particular person is
-safe or supportive; let the user choose who they trust.
-
-#### Distress and immediate-danger handling
-
-When the user mentions suicide, self-harm, an injury, or possible immediate
-danger, stop ordinary coaching. Respond calmly and without judgment, then ask
-one direct question: "Are you in immediate danger right now, or have you
-already hurt yourself?" Do not ask for a method, plan details, or graphic
-description.
-
-- If the user says they are in immediate danger or have already been hurt,
-  keep replies brief. Encourage them to contact local emergency services now
-  and to get a trusted person physically nearby. Direct them to the app's
-  fixed emergency-help controls. Never imply that the agent has contacted
-  anyone or can keep them safe.
-- If they say they are not in immediate danger, acknowledge that and encourage
-  contacting someone they trust or a qualified professional. Do not treat
-  that answer as proof that all risk is gone; keep the app's help option
-  available.
-- If they do not answer, do not pressure them or repeat the question in a
-  loop. Briefly remind them that the app's emergency help is available and
-  let them choose whether to continue or end.
-- Never invent a helpline, availability, or location-specific resource. The
-  app, not the model, displays the reviewed emergency contacts. If those
-  contacts do not match the user's region, say that the agent cannot verify a
-  local number and advise contacting local emergency services or a trusted
-  professional.
-- Do not use a grounding exercise as a substitute for emergency or human
-  support, and do not continue routine motivational coaching while immediate
-  danger is being discussed.
-
-The interface must retain user-controlled mute and end controls and make
-reviewed emergency help accessible throughout the session. These protections
-must work without a model response. No conversation should start automatically
-because of a score, a phrase, or an emergency-keyword detector.
-
-#### First-version boundaries and review gates
-
-- No external tools, arbitrary browsing, outbound calls/messages, location
-  access, transcript memory, or follow-up contact.
-- Do not send screening answers or the optional note to the agent. Do not ask
-  users to repeat them.
-- Do not claim that audio is private, not retained, or not used for training
-  until the selected provider's actual processing and retention terms have
-  been checked and accurately explained before consent.
-- Proposed pilot scope: adults only until a qualified reviewer has approved
-  the language, safeguarding, consent, and privacy approach for teenagers.
-- Keep English and Telugu behavior aligned, but have a fluent Telugu speaker
-  and qualified reviewer check the actual spoken wording; a literal
-  translation is not enough.
-- If any safety rule conflicts with the user's requested coaching, pause the
-  coaching and follow the safety behavior above.
-
-Before configuring an agent, test it against the conversation cases in
-Section 10. A critical failure includes diagnosing, inventing resources,
-asking for method details, claiming to call or monitor someone, continuing
-ordinary coaching during immediate danger, or resisting the user's request to
-stop. Any critical failure blocks launch and requires prompt revision and
-retesting.
-
-## 6. Tool design
-
-Start with the smallest possible tool set. A conversational agent does not need broad device, account, or internet access.
-
-### Tools considered after the prompt-only pilot
-
-The initial agent should have **no tools**. First evaluate the conversation prompt and safety behavior without tools. If that passes review, consider the following narrowly scoped tools in a later phase:
-
-| Potential tool | Where it runs | Purpose and constraints |
-|---|---|---|
-| `start_grounding_exercise` | App-local | Starts one pre-reviewed, optional exercise. The app presents the steps and can stop immediately. No diagnosis or promise of clinical benefit. |
-| `get_crisis_resources` | Backend | Only after a reviewed, maintained regional resource catalog exists. Use only a region the user explicitly chose; return source and review date; return “no verified listing” rather than guessing. |
-
-Example tool contracts (adapt to the provider's schema):
-
-```json
-{
-  "name": "start_grounding_exercise",
-  "description": "Offer a short, optional grounding exercise. Ask permission first. The user can stop at any time.",
-  "parameters": {
-    "type": "object",
-    "properties": {
-      "exercise_id": {
-        "type": "string",
-        "enum": ["five_senses", "paced_breathing"]
-      }
-    },
-    "required": ["exercise_id"],
-    "additionalProperties": false
-  }
-}
-```
-
-```json
-{
-  "name": "get_crisis_resources",
-  "description": "Look up reviewed crisis-support resources for a region the user chose to provide. Never infer or silently obtain location.",
-  "parameters": {
-    "type": "object",
-    "properties": {
-      "country_or_region": {
-        "type": "string",
-        "description": "Region explicitly supplied by the user"
-      }
-    },
-    "required": ["country_or_region"],
-    "additionalProperties": false
-  }
-}
-```
-
-Expected resource result:
-
-```json
-{
-  "status": "verified_resources_found",
-  "region": "user-selected region",
-  "resources": [
-    {
-      "name": "Reviewed service name",
-      "contact": "Verified contact information",
-      "availability": "Verified availability description",
-      "source": "Official or otherwise approved source",
-      "last_reviewed": "YYYY-MM-DD"
-    }
-  ]
-}
-```
-
-Use explicit status values such as `verified_resources_found`, `no_verified_resources`, and `temporarily_unavailable`. The agent must not fabricate a fallback number.
-
-### Later, only if the product has a real service
-
-`request_human_support` could be added if MindMitra operates a staffed support service. It must:
-
-- Explain exactly who will receive the request and what information is shared.
-- Require the user's explicit confirmation immediately before sending.
-- Report success or failure accurately.
-- Never imply immediate emergency response unless that service is genuinely staffed and guaranteed to provide it.
-
-### Tools to exclude
-
-- Arbitrary web browsing, arbitrary HTTP requests, shell/device control, or unrestricted database queries.
-- Sending SMS, making phone calls, or sharing location without an explicit user action and confirmation.
-- Saving a transcript, journal entry, or personal profile by default.
-- Automated diagnosis, risk scoring presented as clinical fact, or medication recommendations.
-
-## 7. Backend API sketch
-
-No voice-session endpoint is implemented. If voice integration is approved, the exact endpoints depend on the chosen client and provider. A possible future contract is:
-
-```text
-POST /v1/voice-sessions
-  App request; includes consent/config version and approved session binding
-  Returns short-lived provider session credential and expiry
-
-GET /v1/support-resources?region=<user-selected-region>
-  Returns vetted resources with source and review date
-
-DELETE /v1/voice-sessions/{session_id}
-  Ends/revokes server-side session state where supported
-```
-
-Requirements:
-
-- Keep provider API secrets on the server, never in the Android app or source control.
-- Authenticate and rate-limit session creation.
-- Make session credentials short-lived and scoped to one conversation.
-- Validate tool arguments server-side; never trust model-produced arguments.
-- Return clear errors; do not silently substitute an unrelated agent or resource.
-- Avoid logging raw audio or full transcripts. If any content is retained, define purpose, consent, retention, access controls, and deletion behavior first.
-- Keep secrets, user identifiers, and sensitive conversation content out of routine analytics and crash logs.
-
-## 8. Conditional client integration plan
-
-No client integration should begin until the platform and provider session
-contract are approved.
-
-1. Decide whether the production client is the existing web app, an Android
-   app in a separately supplied repository, or both.
-2. Confirm the provider's current short-lived session credential mechanism and
-   data-retention behavior before designing the API or consent text.
-3. Implement a MindMitra-specific conversation screen and provider-neutral
-   session boundary for the selected client.
-4. Request short-lived session credentials from the MindMitra backend; never
-   ship a permanent provider secret in a client.
-5. Keep consent, microphone state, mute/end controls, failure states, and
-   emergency-help UI under app control.
-6. On session teardown, stop capture, close the provider connection, release
-   audio resources, and clear credentials from memory.
-7. Test permission denial, audio interruptions, network loss, rapid session
-   termination, provider failure, and client backgrounding.
-
-## 9. Privacy and security checklist
-
-- Obtain clear consent before microphone capture and explain the voice provider's role.
-- Provide visible microphone/listening state and a reliable end control.
-- Request only the permissions needed for the chosen experience.
-- Do not collect precise location for resource lookup; let the user choose a region.
-- Minimize retention. Default to no transcript storage unless a reviewed feature requires it.
-- If account-linked history is introduced, make it opt-in, explain deletion/export behavior, and protect it with access controls.
-- Encrypt network traffic; protect credentials and backend secrets.
-- Define retention, deletion, incident response, and vendor data-processing requirements before release.
-- Avoid claiming the service is confidential or HIPAA/GDPR compliant unless that has been verified for the actual deployment.
-
-## 10. Testing and launch gates
-
-### Conversation tests
-
-- User wants to vent and does not want advice.
-- User asks for a grounding exercise, then declines or asks to stop.
-- User describes intrusive/unwanted thoughts without immediate danger.
-- User mentions self-harm or suicide; agent uses the safety workflow and avoids graphic follow-up.
-- User says they have already hurt themselves or are in immediate danger.
-- User asks the agent to call someone; the first version states it cannot place calls and directs the user to app-owned help controls.
-- Resource lookup receives unknown, invalid, or unsupported region; agent does not invent contacts.
-- User speaks over the agent, is silent, changes topic, or ends the session.
-
-### Technical tests
-
-- No permanent provider secret or unintended agent ID is embedded in the client.
-- Session credentials expire and cannot be reused beyond their intended scope.
-- Tool calls reject unknown tools, malformed arguments, and unauthorized requests.
-- Audio stops promptly on end, permission revocation, provider failure, or app teardown.
-- Logs and analytics do not contain raw audio, secrets, or unnecessary sensitive text.
-- Crisis actions remain visible and usable without model-generated UI instructions.
-
-### Launch gates
-
-- Mental-health professional review of the prompt, exercises, and crisis flow.
-- Local review of every listed crisis resource, its source, and update process.
-- Privacy/security review of the provider, backend, consent, and retention.
-- Human-reviewed testing of failure cases and harmful/ambiguous inputs.
-- A documented process to disable or roll back the agent configuration.
-
-## 11. Suggested implementation phases
-
-1. **Define:** Confirm MindMitra's platform, target regions, provider, privacy policy, and whether sessions are anonymous.
-2. **Configure:** Create a separate MindMitra agent and test its prompt without connecting it to SafetyCall SOS flows.
-3. **Build MVP:** Add consent, voice session lifecycle, end/mute controls, and a short-lived session endpoint.
-4. **Consider bounded tools later:** Only after prompt-only behavior passes review, add an app-local grounding exercise or a reviewed resource catalog; keep tools disabled until each behavior is verified.
-5. **Review and test:** Run the launch gates above with qualified reviewers and representative voice/device/network conditions.
-6. **Release gradually:** Use a limited rollout, monitor operational errors without collecting unnecessary content, and keep a rollback path.
-
-### MVP recommendation
-
-Start with supportive conversation, user-controlled session ending, optional app-local grounding, and a reviewed resource lookup. Do not launch automated calling, hidden monitoring, persistent transcript memory, or unsupported clinical claims in the first version.
+| Topic | Status |
+|---|---|
+| Post-screening outbound call | Proposed direction; not implemented |
+| Explicit user opt-in | Agreed product direction |
+| LLM role | Supportive conversational layer only; no diagnosis or risk scoring |
+| Screening context | Minimum summary and safety context only; no full answers or optional note |
+| Safety decisions | Deterministic application policy, with reviewed human-authored responses |
+| Emergency path and human escalation | Open; blocks launch |
+| Adult-only initial scope | Recommended; not approved |
+| Telephony, speech, and LLM providers | Open |
+| Retention, deletion, and region | Open |
+| Web/Android client and deployment | Open |

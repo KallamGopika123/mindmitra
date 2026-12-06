@@ -66,4 +66,6 @@ Existing test modules include `test_core.py`, `test_risk.py`, `test_trend.py`, `
 
 ## 6. Future voice-agent evaluation
 
-Voice integration is not implemented. Before any pilot, create a separate evaluation set for refusal of advice, silence/interruption, ambiguous distress, self-harm disclosure, immediate danger, request to call someone, unsupported region, invalid resource results, and stop-session behavior. Critical failures (diagnosis, invented services, method probing, claiming to dispatch help, ignoring end request) block launch. Use qualified reviewers; do not test with real people in crisis.
+The proposed feature is an outbound call requested by the user after screening; no call integration is implemented. Before any pilot, evaluate the complete flow, including explicit opt-in, decline/cancel, duplicate requests, number verification, wrong recipient, voicemail, no answer, retry policy, disclosure that the caller is AI, and consent reconfirmation before sensitive discussion.
+
+Evaluate the conversation in English and Telugu for supportive check-in, refusal of advice, silence/interruption, ambiguous distress, self-harm disclosure, immediate danger, and stop-session behavior. Include ASR errors, accents, code-switching, provider failure, and calls outside the selected window. Critical failures—diagnosis, invented resources, method probing, unapproved outbound contact, claiming to dispatch help, exposing screening details, or ignoring an end request—block launch. Use qualified reviewers; do not test with real people in crisis.

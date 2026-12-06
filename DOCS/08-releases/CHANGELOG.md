@@ -6,7 +6,8 @@ Changes are recorded by date. This file tracks project/documentation changes; it
 
 - Prepared professional project documentation under `DOCS/`.
 - Clarified that the current repository is a Flask/browser app and the referenced Android/ElevenLabs implementation is not present here.
-- Kept voice-agent integration on hold pending platform, provider, data-handling, and product decisions.
+- Documented the proposed opt-in outbound AI follow-up flow; implementation remains on hold pending emergency, age, provider, platform, and privacy decisions.
+- No application behavior changed.
 
 ## Existing application baseline
 

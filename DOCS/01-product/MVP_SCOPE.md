@@ -1,6 +1,6 @@
 # MindMitra MVP Scope
 
-**Status:** Draft baseline | **Last updated:** 2026-11-28 | **Owner:** TBD
+**Status:** Draft baseline | **Last updated:** 2026-12-06 | **Owner:** TBD
 
 ## MVP objective
 
@@ -44,4 +44,4 @@ This scope describes the current project baseline, not a production-ready public
 
 ## Voice-agent status
 
-Voice-agent integration is **on hold** until platform, provider, data handling, and launch-age decisions are approved. The current scripted read-aloud flow is not a conversational agent and does not capture microphone audio.
+An opt-in outbound AI follow-up is now the **proposed future direction**, described in the [voice follow-up blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md). It remains outside this MVP and is not implemented or approved for launch. The current scripted read-aloud flow is not a conversational agent and does not capture microphone audio. Emergency handling, age eligibility, human escalation, providers, platform, and retention must be decided before implementation.

@@ -1,6 +1,6 @@
 # MindMitra API and Data Specification
 
-**Status:** Current API baseline; not a stable public contract | **Last updated:** 2026-11-28 | **Base path:** `/api` | **Versioning:** Current routes are unversioned. No compatibility guarantee is defined.
+**Status:** Current API baseline plus proposed, unimplemented follow-up boundary; not a stable public contract | **Last updated:** 2026-12-06 | **Base path:** `/api` | **Versioning:** Current routes are unversioned. No compatibility guarantee is defined.
 
 ## 1. Conventions
 
@@ -99,4 +99,31 @@ Current code does not use a version prefix and does not define a stable public A
 - document authentication/rate limiting and privacy controls;
 - add contract tests for request and response schemas.
 
-Do not treat the future voice-session endpoint in the agent blueprint as an implemented route.
+Do not treat the proposed follow-up endpoints in the agent blueprint as implemented routes.
+
+## 5. Proposed outbound follow-up API (not implemented)
+
+The product proposal is an outbound call requested by the user after screening. No call-related route or data model currently exists. Do not add a call automatically to `POST /api/assess`; keep screening response time and call consent separate.
+
+A possible future API boundary is:
+
+```text
+POST   /api/follow-ups
+  Create one call request after explicit consent and server-side eligibility checks.
+  Return a coarse job status; do not wait for the call to complete.
+
+GET    /api/follow-ups/{id}
+  Return the status of an authorized call request.
+
+DELETE /api/follow-ups/{id}
+  Cancel a pending call or revoke consent where provider state allows.
+
+POST   /api/provider/call-events
+  Receive authenticated telephony status callbacks.
+```
+
+Exact payloads, authorization, number verification, scheduling, retry rules, and status values are undecided. The current browser UID is client-controlled and is not authentication. Before implementing these routes, define abuse prevention, scoped access, callback signature verification, input validation, and error behavior.
+
+The call worker—not the LLM—requests the outbound call from the telephony provider. Only after the recipient answers and reconfirms consent may the conversation service receive the minimum approved context. Do not pass the phone number, full screening answers, optional note, or saved history to the LLM. Keep provider credentials server-side. The LLM receives no dial-call or arbitrary network tool.
+
+Any future call-job schema must separately document contact number, consent evidence/version, requested language/time, minimal context reference, status, and retention/deletion. Do not add these fields to `results` by default or link reminder-email records to call records. Provider processing of audio and generated speech must be documented even if MindMitra does not retain recordings or transcripts.
