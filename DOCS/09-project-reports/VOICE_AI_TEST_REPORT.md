@@ -19,7 +19,7 @@ Result: **232 passed, 1 skipped, 0 failed**, with one upstream AnyIO/pytest depr
 | LOCAL INTEGRATION | Flask test-client routes with temporary databases, including consent, eligibility, history/deletion, and health/readiness | Included in the passing suite |
 | SECURITY | Tests for fail-closed defaults, origin checks, consent, capability expiry/replay, size limits, and crisis/override handling | Included in the passing suite; not a penetration test |
 | END-TO-END | Prior local synthetic browser smoke covered assessment/result, language rendering, history/deletion, and voice-disabled behavior | Manual smoke only; not a maintained automated browser suite |
-| LIVE PROVIDER | `scripts/gemini_smoke_test.py` | Real configured-model requests returned HTTP 503 `UNAVAILABLE` (temporary high demand) and HTTP 504 `DEADLINE_EXCEEDED`; no generated text received. The latest bounded attempt returned 503. `tests/test_gemini_live.py` remains skipped; no live audio call was made. |
+| LIVE PROVIDER | `scripts/gemini_smoke_test.py` | Real configured-model requests returned HTTP 503 `UNAVAILABLE` (temporary high demand) and HTTP 504 `DEADLINE_EXCEEDED`; the user's latest run at 2026-12-08 19:00 IST reproduced the 503; no generated text received. `tests/test_gemini_live.py` remains skipped; no live audio call was made. |
 | DEPLOYED VOICE | HTTPS/WSS, microphone permissions, real provider audio, ingress limits | Not tested; no private deployment available |
 
 ## Capability matrix

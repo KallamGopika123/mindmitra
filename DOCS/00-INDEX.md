@@ -41,17 +41,17 @@ The root [README](../README.md) remains the quick-start guide for setup, tests, 
 
 - [Changelog](08-releases/CHANGELOG.md)
 
-## Execution reports and deployment preparation
+## 09 — Project reports and deployment preparation
 
-- [Project Audit Report](../PROJECT_AUDIT_REPORT.md)
-- [Implementation Changelog](../IMPLEMENTATION_CHANGELOG.md)
-- [Gemini Integration Report](../GEMINI_INTEGRATION_REPORT.md)
-- [Voice AI Test Report](../VOICE_AI_TEST_REPORT.md)
-- [Security Audit Report](../SECURITY_AUDIT_REPORT.md)
-- [Azure Deployment Guide](../AZURE_DEPLOYMENT_GUIDE.md)
-- [Environment Setup Guide](../ENVIRONMENT_SETUP_GUIDE.md)
-- [Final Project Readiness Report](../FINAL_PROJECT_READINESS_REPORT.md)
-- [Academic Demonstration Workflow](../ACADEMIC_DEMO_WORKFLOW.md)
+- [Project Audit Report](09-project-reports/PROJECT_AUDIT_REPORT.md)
+- [Implementation Changelog](09-project-reports/IMPLEMENTATION_CHANGELOG.md)
+- [Gemini Integration Report](09-project-reports/GEMINI_INTEGRATION_REPORT.md)
+- [Voice AI Test Report](09-project-reports/VOICE_AI_TEST_REPORT.md)
+- [Security Audit Report](09-project-reports/SECURITY_AUDIT_REPORT.md)
+- [Azure Deployment Guide](09-project-reports/AZURE_DEPLOYMENT_GUIDE.md)
+- [Environment Setup Guide](09-project-reports/ENVIRONMENT_SETUP_GUIDE.md)
+- [Final Project Readiness Report](09-project-reports/FINAL_PROJECT_READINESS_REPORT.md)
+- [Academic Demonstration Workflow](09-project-reports/ACADEMIC_DEMO_WORKFLOW.md)
 
 ## Maintenance
 

@@ -32,7 +32,7 @@ This file records the current implementation work and verification status. Chang
 - Latest full suite: **232 passed, 1 skipped, 1 upstream deprecation warning**.
 - Added one shared Gemini client builder for the backend and smoke script, with a 30-second per-attempt timeout and three total attempts with bounded exponential backoff and jitter.
 - Removed the custom temperature from Gemini 3.8 reply generation and added safe HTTP/status-only provider logging.
-- The standalone smoke script reports sanitized provider diagnostics without printing credentials. The latest real request returned HTTP 503 `UNAVAILABLE` with Google's temporary high-demand message; earlier requests also returned HTTP 504 `DEADLINE_EXCEEDED`. No generated response was received.
+- The standalone smoke script reports sanitized provider diagnostics without printing credentials. Live requests returned HTTP 503 `UNAVAILABLE` with Google's temporary high-demand message and HTTP 504 `DEADLINE_EXCEEDED`; the user's latest run at 2026-12-08 19:00 IST reproduced the 503. No generated response was received.
 - `git diff --check` passed after the latest changes.
 - Local preview responded on loopback with public-demo mode enabled and voice disabled.
 - No successful Gemini call, real-audio provider test, Azure deployment, or real-user test was performed. Phase 2 remains blocked on a successful Phase 1 request.

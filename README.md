@@ -115,15 +115,15 @@ Start with the [documentation index](DOCS/00-INDEX.md). Documents are grouped by
 
 Execution and deployment deliverables:
 
-- [Project audit](PROJECT_AUDIT_REPORT.md)
-- [Implementation changelog](IMPLEMENTATION_CHANGELOG.md)
-- [Gemini integration status](GEMINI_INTEGRATION_REPORT.md)
-- [Voice test evidence](VOICE_AI_TEST_REPORT.md)
-- [Security audit](SECURITY_AUDIT_REPORT.md)
-- [Azure deployment preparation](AZURE_DEPLOYMENT_GUIDE.md)
-- [Environment setup](ENVIRONMENT_SETUP_GUIDE.md)
-- [Final readiness classification](FINAL_PROJECT_READINESS_REPORT.md)
-- [Academic demo workflow](ACADEMIC_DEMO_WORKFLOW.md)
+- [Project audit](DOCS/09-project-reports/PROJECT_AUDIT_REPORT.md)
+- [Implementation changelog](DOCS/09-project-reports/IMPLEMENTATION_CHANGELOG.md)
+- [Gemini integration status](DOCS/09-project-reports/GEMINI_INTEGRATION_REPORT.md)
+- [Voice test evidence](DOCS/09-project-reports/VOICE_AI_TEST_REPORT.md)
+- [Security audit](DOCS/09-project-reports/SECURITY_AUDIT_REPORT.md)
+- [Azure deployment preparation](DOCS/09-project-reports/AZURE_DEPLOYMENT_GUIDE.md)
+- [Environment setup](DOCS/09-project-reports/ENVIRONMENT_SETUP_GUIDE.md)
+- [Final readiness classification](DOCS/09-project-reports/FINAL_PROJECT_READINESS_REPORT.md)
+- [Academic demo workflow](DOCS/09-project-reports/ACADEMIC_DEMO_WORKFLOW.md)
 
 ## How the risk level is decided
 

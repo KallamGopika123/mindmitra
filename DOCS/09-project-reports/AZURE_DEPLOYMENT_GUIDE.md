@@ -38,4 +38,4 @@ Adult-only hosting and operator environment flags do not resolve consumer/medica
 
 Before any pilot, deploy to a restricted staging URL and validate synthetic assessment flow, consent refusal, age-verification failure, origin rejection, WSS, rate limits, session ownership, deletion, restart recovery, and logs. Run the live Gemini test only after approvals and record actual results. Do not publish a public endpoint from this guide.
 
-See [the operations runbook](DOCS/07-operations/DEPLOYMENT_OPERATIONS_RUNBOOK.md) for detailed operating procedures.
+See [the operations runbook](../07-operations/DEPLOYMENT_OPERATIONS_RUNBOOK.md) for detailed operating procedures.

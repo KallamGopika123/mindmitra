@@ -20,7 +20,7 @@
 **Status: BLOCKED / NOT VERIFIED.**
 
 - SDK integration code exists; configured defaults are `gemini-3.8-flash`, `gemini-3.5-transcribe`, and `gemini-3.8-flash-lite-tts`.
-- Real requests to the configured model returned HTTP 503 `UNAVAILABLE` (temporary high demand) and HTTP 504 `DEADLINE_EXCEEDED`; the latest bounded request returned 503 and no generated text. Account entitlement and quota remain unverified; English/Telugu STT/TTS, latency, and audio playback were not tested.
+- Real requests to the configured model returned HTTP 503 `UNAVAILABLE` (temporary high demand) and HTTP 504 `DEADLINE_EXCEEDED`; the user's latest run at 2026-12-08 19:00 IST reproduced 503, with no generated text. Account entitlement and quota remain unverified; English/Telugu STT/TTS, latency, and audio playback were not tested.
 - The configured `gemini-3.8-flash` identifier is listed as stable in Google's model catalog; this does not establish access for the local project. The API key is present in the Git-ignored `.env` and was not printed.
 - Provider terms for the exact consumer mental-health use, paid-tier processing, and data retention need written confirmation or an alternate provider.
 - No genuine age assurance or authenticated user/session binding is installed.
@@ -47,7 +47,7 @@ No confirmed critical exploitable vulnerability was established by the latest in
 | Skipped | 1 opt-in live Gemini integration test |
 | Warning | 1 upstream AnyIO/pytest deprecation warning |
 | Local preview | HTTP 200; voice disabled; loopback-only |
-| Live text smoke | HTTP 503 high demand and HTTP 504 deadline exceeded; no response |
+| Live text smoke | HTTP 503 high demand and HTTP 504 deadline exceeded; latest user-run 2026-12-08 19:00 IST returned 503; no response |
 | Live audio/STT/TTS | Not run |
 | Azure deployment | Not performed |
 

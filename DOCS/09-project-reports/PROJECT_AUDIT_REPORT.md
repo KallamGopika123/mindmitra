@@ -26,7 +26,7 @@ The assessment and supporting application test suite passes locally. A local pub
 |---|---|---|
 | High | No production identity or genuine age-assurance provider is configured. Browser-supplied UIDs are not authenticated identities. | Voice capability issuance fails closed without a trusted age-verifier extension. History and deletion APIs still require a production authorization design. |
 | High | Crisis screening depends on phrase patterns and an LLM classifier; neither is a validated crisis detector. Pattern-based prompt-injection guards cannot cover arbitrary paraphrases. | Common override attempts are blocked and regression-tested. Keep voice disabled pending qualified safety review and stronger controls. |
-| Medium | Gemini account access, actual response generation, speech quality, and provider-side retention have not been verified. | Real text requests returned HTTP 503 (`UNAVAILABLE`, high demand) and HTTP 504 (`DEADLINE_EXCEEDED`); none returned generated text. The opt-in audio/provider test remains skipped pending approval and configuration. |
+| Medium | Gemini account access, actual response generation, speech quality, and provider-side retention have not been verified. | Real text requests returned HTTP 503 (`UNAVAILABLE`, high demand) and HTTP 504 (`DEADLINE_EXCEEDED`); the user's latest 2026-12-08 19:00 IST run again returned 503. No request returned generated text. The opt-in audio/provider test remains skipped pending approval and configuration. |
 | Medium | No deployed WebSocket ingress limits, proxy/APM redaction, monitoring, or recovery process has been verified. | Deployment requirements are documented; no Azure resource has been provisioned from this workspace. |
 | Medium | No institutional/legal/provider approval is evidenced for this consumer mental-health use. | Keep Gemini voice off unless the exact intended use is approved in writing or an appropriate provider is selected. |
 
@@ -40,7 +40,7 @@ The assessment, result, crisis-resource, localization, and browser UI code is pr
 
 ### Stage 2 - live Gemini voice
 
-The backend and UI integration exist, including STT, reply generation, TTS, consent, session bounds, and one-use capability checks. The configured chat model is publicly documented as stable, but real requests returned HTTP 503 (temporary high demand) and HTTP 504 (deadline exceeded) without a response. Account access, quota, English/Telugu STT/TTS, latency, billing, and speech quality remain unverified. Voice remains disabled in the shared public-demo configuration.
+The backend and UI integration exist, including STT, reply generation, TTS, consent, session bounds, and one-use capability checks. The configured chat model is publicly documented as stable, but real requests returned HTTP 503 (temporary high demand) and HTTP 504 (deadline exceeded) without a response. The user's latest run at 2026-12-08 19:00 IST reproduced the 503 high-demand error. Account access, quota, English/Telugu STT/TTS, latency, billing, and speech quality remain unverified. Voice remains disabled in the shared public-demo configuration.
 
 ### Stage 3 - pilot and hosting
 
@@ -49,7 +49,7 @@ An Azure App Service architecture is documented, but no Azure subscription/resou
 ## Evidence and limits
 
 - `python -m pytest -q`: 232 passed, 1 skipped; exact live-provider status is in [VOICE_AI_TEST_REPORT.md](VOICE_AI_TEST_REPORT.md).
-- `python scripts/gemini_smoke_test.py`: live requests using the configured chat model returned HTTP 503 (high demand) and HTTP 504 (deadline exceeded); no provider response was received.
+- `python scripts/gemini_smoke_test.py`: live requests using the configured chat model returned HTTP 503 (high demand) and HTTP 504 (deadline exceeded); the user's latest run at 2026-12-08 19:00 IST returned 503; no provider response was received.
 - The local preview returned HTTP 200 on `127.0.0.1:5083`; its `/api/ui` response reported voice disabled and the public-preview notice.
 - Automated browser coverage is not configured in CI. Manual browser checks are limited to synthetic/local validation.
 - This report does not certify compliance with the DPDP Act, provider terms, clinical standards, or any security framework.
