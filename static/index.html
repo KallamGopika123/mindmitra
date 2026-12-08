@@ -17,6 +17,7 @@ main{max-width:560px;margin:0 auto;padding:18px 20px 64px;outline:none}
 h1{font-size:26px;line-height:1.35;margin:0 0 12px;font-weight:600}
 p{margin:0 0 14px}.mute{color:var(--mute);font-size:15px}
 button,select,input{font:inherit;color:inherit}
+button:disabled{opacity:.6;cursor:not-allowed}
 .opt{display:block;width:100%;text-align:left;margin:0 0 10px;padding:13px 16px;background:#fff;border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .opt:hover{border-color:var(--acc)}
 .go{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:13px 22px;cursor:pointer;margin-top:6px}
@@ -27,12 +28,17 @@ select,input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
 .err{color:var(--crisis);font-size:15px;min-height:22px}
 .box{border-left:5px solid var(--acc);background:#fff;padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
 .l2{border-color:var(--warn)}.l3{border-color:var(--crisis)}
+.result-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.result-cards>.box{margin-bottom:18px}
+@media(max-width:600px){.result-cards{grid-template-columns:1fr}}
 .crisis{background:#fff;border-left:5px solid var(--crisis);padding:14px 16px;margin:0 0 18px;border-radius:0 10px 10px 0}
 li{margin-bottom:6px}
 svg.chart{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 8px}
 .factors{list-style:none;padding:0;margin:0 0 12px}
 .factors li{padding:8px 12px;margin:0 0 6px;background:#fff;border:1px solid var(--line);border-radius:8px;font-size:15px;line-height:1.5}
 .factors li.risk{border-color:var(--warn);background:#fbf3e2}
+.check{display:flex;align-items:flex-start;gap:8px;margin:0 0 14px}
+.check input{width:auto;margin:6px 0}
 footer{max-width:560px;margin:0 auto;padding:0 20px 40px;display:flex;gap:18px;flex-wrap:wrap}
 footer button{background:none;border:0;color:var(--acc);text-decoration:underline;cursor:pointer;padding:6px 0;font-size:15px}
 </style>
@@ -48,7 +54,12 @@ footer button{background:none;border:0;color:var(--acc);text-decoration:underlin
 const app = document.querySelector('#app');
 let uid = localStorage.getItem('uid') || crypto.randomUUID();
 localStorage.setItem('uid', uid);
-const st = { lang: localStorage.getItem('lang') || 'en', answers: [], draft: {}, selfharm: false, cur: null, res: null };
+const st = { lang: localStorage.getItem('lang') || 'en', answers: [], draft: {}, selfharm: false, cur: null, res: null,
+  voiceEnabled: false, voice: null };
+const newVoiceState = () => ({
+  token: null, socket: null, context: null, stream: null, source: null, processor: null,
+  recording: false, ready: false, busy: false, terminal: false, audioSource: null, closed: false
+});
 const T = k => st.T[k];
 const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -57,7 +68,12 @@ const go = (fn, ...a) => { st.cur = () => fn(...a); st.cur(); };
 
 async function loadLang(code) {
   const d = await (await fetch('/api/ui?lang=' + code)).json();
-  Object.assign(st, { lang: d.lang, T: d.ui, CTX: d.context, CRISIS: d.crisis });
+  Object.assign(st, {
+    lang: d.lang, T: d.ui, CTX: d.context, CRISIS: d.crisis,
+    publicDemoNotice: d.public_demo_notice || '',
+    publicDemo: Boolean(d.public_demo_notice),
+    voiceEnabled: Boolean(d.voice_enabled)
+  });
   localStorage.setItem('lang', st.lang);
   document.documentElement.lang = st.lang;
   document.title = T('page_title');
@@ -72,13 +88,15 @@ async function refreshResult() {     // fetch the result words again in the curr
 }
 
 async function setLang(code) {
+  if (st.voice && st.voice.socket) stopVoiceSession(false);
   await loadLang(code);
   if (st.res && !st.inProgress) { await refreshResult(); return go(result, st.res); }
   st.cur ? st.cur() : go(consent);
 }
 
 function consent() {
-  show(`<h1>${T('consent_title')}</h1><p>${T('consent_p1')}</p><p class="mute">${T('consent_p2')}</p>
+  const demoNotice = st.publicDemoNotice ? `<div class="box l2"><strong>${esc(st.publicDemoNotice)}</strong></div>` : '';
+  show(`${demoNotice}<h1>${T('consent_title')}</h1><p>${T('consent_p1')}</p><p class="mute">${T('consent_p2')}</p>
   <button class="go" onclick="go(ageScreen)">${T('ok_continue')}</button>`);
 }
 
@@ -94,6 +112,7 @@ async function setAge() {
   const r = await fetch(`/api/track?age=${age}&lang=${st.lang}`);
   if (!r.ok) return ageScreen(T('age_invalid'));
   st.age = age; st.cfg = await r.json(); st.answers = [];
+  st.voice = newVoiceState();
   go(st.cfg.track === 'child' ? childScreen : safety);
 }
 
@@ -217,6 +236,7 @@ function factorsPanel() {              // the user's own answers, with the ones 
 }
 
 function reminderBox() {
+  if (st.publicDemo) return '';
   if (st.reminded) return `<div class="box"><p>${T('reminder_ok')}</p></div>`;
   return `<h2 style="font-size:19px">${T('reminder_title')}</h2><p>${T('reminder_text')}</p>
   <label for="rem">${T('reminder_label')}</label><input id="rem" type="email" autocomplete="email" inputmode="email">
@@ -236,6 +256,243 @@ function guidedSupport(d) {
     </div>
     <button class="go" id="supportStart" onclick="startGuidedSupport()">${T('support_start')}</button>
   </section>`;
+}
+
+function voiceCard(d) {
+  if (!Number.isInteger(st.age) || st.age < 18 || d.level !== 2 || d.crisis ||
+      !st.voiceEnabled || !d.voice_token) return '';
+  return `<section class="box l2" aria-labelledby="voiceCardTitle">
+    <h2 id="voiceCardTitle" style="font-size:19px">${T('voice_card_title')}</h2>
+    <p>${T('voice_card_text')}</p>
+    <label class="check"><input id="voiceConsent" type="checkbox"><span>${T('voice_consent')}</span></label>
+    <p class="mute">${T('voice_privacy')}</p>
+    <p class="err" id="voiceStatus" role="status" aria-live="polite"></p>
+    <button class="go" id="voiceStart" type="button" onclick="startVoiceSession('${esc(d.voice_token)}')">${T('voice_start')}</button>
+    <div id="voicePanel"></div>
+  </section>`;
+}
+
+function voiceStatus(key) {
+  const status = document.querySelector('#voiceStatus');
+  if (status) status.textContent = T(key);
+}
+
+async function startVoiceSession(token) {
+  const consent = document.querySelector('#voiceConsent');
+  if (!consent || !consent.checked) return voiceStatus('voice_consent_required');
+  if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+    return voiceStatus('voice_secure_context');
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode) {
+    return voiceStatus('voice_unsupported');
+  }
+
+  const state = st.voice = newVoiceState();
+  state.token = token;
+  voiceStatus('voice_connecting');
+  const startButton = document.querySelector('#voiceStart');
+  if (startButton) startButton.disabled = true;
+  try {
+    const response = await fetch('/api/voice-consent', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, consent: true })
+    });
+    if (!response.ok) throw new Error('Voice consent was rejected.');
+  } catch (_) {
+    stopVoiceSession(false);
+    voiceStatus('voice_processing_error');
+    if (startButton) startButton.disabled = false;
+    return;
+  }
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      channelCount: 1, echoCancellation: true, noiseSuppression: true
+    } });
+    state.context = new AudioContext();
+    await state.context.audioWorklet.addModule('/voice-pcm.js');
+    state.source = state.context.createMediaStreamSource(state.stream);
+    state.processor = new AudioWorkletNode(state.context, 'voice-pcm-capture');
+    state.processor.port.onmessage = event => {
+      if (state.recording && state.socket && state.socket.readyState === WebSocket.OPEN) {
+        state.socket.send(event.data);
+      }
+    };
+    state.source.connect(state.processor);
+    state.processor.connect(state.context.destination);
+    await state.context.resume();
+  } catch (_) {
+    stopVoiceSession(false);
+    voiceStatus('voice_mic_error');
+    if (startButton) startButton.disabled = false;
+    return;
+  }
+
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  try {
+    state.socket = new WebSocket(`${protocol}//${location.host}/api/voice-session`);
+  } catch (_) {
+    stopVoiceSession(false);
+    voiceStatus('voice_processing_error');
+    return;
+  }
+  state.socket.onopen = () => state.socket.send(JSON.stringify({
+    type: 'start', token: state.token, consent: true
+  }));
+  state.socket.onmessage = event => {
+    if (typeof event.data !== 'string') return;
+    let message;
+    try { message = JSON.parse(event.data); } catch (_) { return; }
+    handleVoiceMessage(state, message);
+  };
+  state.socket.onerror = () => {
+    if (!state.closed) voiceStatus('voice_processing_error');
+  };
+  state.socket.onclose = () => {
+    state.ready = false;
+    if (!state.closed && !state.terminal) {
+      stopVoiceSession(false);
+      voiceStatus('voice_disconnected');
+    }
+  };
+}
+
+function handleVoiceMessage(state, message) {
+  if (message.type === 'ready') {
+    state.ready = true;
+    const panel = document.querySelector('#voicePanel');
+    if (panel) panel.innerHTML = `<p class="mute">${T('voice_ready')}</p>
+      <div id="voiceDialogue" aria-live="polite"></div>
+      <button class="go" id="voiceTalk" type="button" onclick="toggleVoiceRecording()">${T('voice_talk')}</button>
+      <button class="opt" type="button" onclick="stopVoiceSession()">${T('voice_end')}</button>`;
+    voiceStatus('voice_ready');
+    return;
+  }
+  if (message.type === 'error') {
+    voiceStatus(Object.prototype.hasOwnProperty.call(st.T, message.key) ? message.key : 'voice_processing_error');
+    state.busy = false;
+    if (message.key === 'voice_no_speech') {
+      const button = document.querySelector('#voiceTalk');
+      if (button) button.disabled = false;
+    }
+    if (message.key === 'voice_processing_error' || message.key === 'voice_session_invalid' ||
+        message.key === 'voice_recording_too_long' || message.key === 'voice_turn_limit' ||
+        message.key === 'voice_session_timeout') {
+      stopVoiceSession(false);
+    }
+    return;
+  }
+  if (message.type === 'transcript') {
+    appendVoiceMessage('voice_you', message.text);
+    voiceStatus('voice_waiting');
+    return;
+  }
+  if (message.type === 'reply') {
+    appendVoiceMessage('voice_ai', message.text);
+    state.terminal = Boolean(message.terminal);
+    if (!message.audio) {
+      state.busy = false;
+      if (state.terminal) {
+        stopVoiceSession();
+      } else {
+        voiceStatus('voice_text_reply');
+        const button = document.querySelector('#voiceTalk');
+        if (button) button.disabled = false;
+      }
+      return;
+    }
+    state.busy = true;
+    voiceStatus('voice_replying');
+    playVoiceAudio(state, message.audio);
+  }
+}
+
+function appendVoiceMessage(label, text) {
+  const dialogue = document.querySelector('#voiceDialogue');
+  if (!dialogue) return;
+  const line = document.createElement('p');
+  const heading = document.createElement('strong');
+  heading.textContent = T(label) + ': ';
+  const content = document.createElement('span');
+  content.textContent = String(text || '');
+  line.append(heading, content);
+  dialogue.appendChild(line);
+}
+
+async function playVoiceAudio(state, encodedAudio) {
+  try {
+    const raw = atob(encodedAudio);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const audio = await state.context.decodeAudioData(bytes.buffer);
+    state.audioSource = state.context.createBufferSource();
+    state.audioSource.buffer = audio;
+    state.audioSource.connect(state.context.destination);
+    state.audioSource.onended = () => {
+      state.audioSource = null;
+      state.busy = false;
+      if (state.terminal) {
+        stopVoiceSession();
+      } else {
+        voiceStatus('voice_ready');
+        const button = document.querySelector('#voiceTalk');
+        if (button) button.disabled = false;
+      }
+    };
+    state.audioSource.start();
+  } catch (_) {
+    state.busy = false;
+    voiceStatus('voice_audio_error');
+    if (state.terminal) stopVoiceSession(false);
+    else {
+      const button = document.querySelector('#voiceTalk');
+      if (button) button.disabled = false;
+    }
+  }
+}
+
+function toggleVoiceRecording() {
+  const state = st.voice;
+  if (!state || !state.ready || state.busy) return;
+  const button = document.querySelector('#voiceTalk');
+  if (!button) return;
+  if (!state.recording) {
+    state.recording = true;
+    button.textContent = T('voice_stop_speaking');
+    voiceStatus('voice_listening');
+    return;
+  }
+  state.recording = false;
+  state.busy = true;
+  button.disabled = true;
+  button.textContent = T('voice_talk');
+  state.socket.send(JSON.stringify({ type: 'end_turn' }));
+  voiceStatus('voice_waiting');
+}
+
+function stopVoiceSession(showEnded = true) {
+  const state = st.voice;
+  if (!state) return;
+  state.closed = true;
+  state.recording = false;
+  state.ready = false;
+  if (state.socket) {
+    if (state.socket.readyState === WebSocket.OPEN) state.socket.send(JSON.stringify({ type: 'end' }));
+    if (state.socket.readyState === WebSocket.OPEN || state.socket.readyState === WebSocket.CONNECTING) {
+      state.socket.close();
+    }
+  }
+  if (state.audioSource) {
+    state.audioSource.stop();
+    state.audioSource = null;
+  }
+  if (state.processor) state.processor.disconnect();
+  if (state.source) state.source.disconnect();
+  if (state.stream) state.stream.getTracks().forEach(track => track.stop());
+  if (state.context && state.context.state !== 'closed') state.context.close();
+  state.socket = null;
+  if (showEnded) voiceStatus('voice_session_ended');
 }
 
 function startGuidedSupport() {
@@ -297,11 +554,14 @@ async function setReminder() {
 
 function result(d) {
   const msg = d.trend === 'first' ? T('chart_first') : T('trend_' + d.trend);
+  const voice = voiceCard(d);
+  const score = `<div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p>
+  <p class="mute">${fmt(T('score_line'), { score: d.score })}</p></div>`;
+  const resultCards = voice ? `<div class="result-cards">${score}${voice}</div>` : score;
   const progress = `<h2 style="font-size:19px">${T('chart_title')}</h2>
     <div class="box ${d.trend === 'worse' ? 'l2' : ''}"><p>${msg}</p></div>${d.checkins.length > 1 ? chart(d) : ''}`;
   show(`<h1>${T('result_title')}</h1>
-  <div class="box ${d.level >= 3 ? 'l3' : d.level == 2 ? 'l2' : ''}"><p><strong>${d.label}</strong></p><p>${d.advice}</p>
-  <p class="mute">${fmt(T('score_line'), { score: d.score })}</p></div>
+  ${resultCards}
   ${d.crisis_text ? `<div class="crisis"><p>${d.crisis_text}</p></div>` : ''}
   <h2 style="font-size:19px">${T('meter_title')}</h2>${meter(d)}
   <h2 style="font-size:19px">${T('tips_title')}</h2><ul>${d.tips.map(t => `<li>${t}</li>`).join('')}</ul>
@@ -330,9 +590,11 @@ async function progressScreen() {
 
 async function deleteData() {
   if (!confirm(T('delete_confirm'))) return;
+  stopVoiceSession(false);
   await post('/api/delete', { uid });
   uid = crypto.randomUUID(); localStorage.setItem('uid', uid);       // start fresh with a new anonymous ID
-  Object.assign(st, { res: null, reminded: false, inProgress: false, prev: null, answers: [], draft: {}, age: undefined, selfharm: false });
+  Object.assign(st, { res: null, reminded: false, inProgress: false, prev: null, answers: [], draft: {}, age: undefined, selfharm: false,
+    voice: newVoiceState() });
   go(() => show(`<h1>${T('delete_done')}</h1><p class="mute">${T('delete_reminder_note')}</p>
     <button class="go" onclick="location.reload()">${T('start_again')}</button>`));
 }

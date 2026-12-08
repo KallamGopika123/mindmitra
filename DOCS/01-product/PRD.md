@@ -30,7 +30,7 @@ The app must not assume that a score explains a person's experience. Check-ins a
 - Predicting suicide or self-harm risk with clinical reliability.
 - Storing names, phone numbers, or optional free-text notes with screening results.
 - Contacting a user without explicit opt-in, or contacting their contacts or emergency services.
-- Providing a live AI voice call in the current product baseline. An opt-in post-screening follow-up is a proposed future capability, not implemented or approved for launch; see [the agent blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md).
+- Placing or simulating an outbound telephone call. The optional voice feature is an in-browser conversation started by the user, not a call.
 
 ## 5. Product capabilities in the current baseline
 
@@ -39,14 +39,15 @@ The app must not assume that a score explains a person's experience. Check-ins a
 - Context questions, result explanations, tips, score meter, and trend chart.
 - Rule-based safety text scan in English, Telugu script, and Telugu written in Latin characters.
 - Optional scripted support choices and device read-aloud in the browser; this is not a call, does not listen, and is not an AI agent.
+- An optional, turn-based AI voice conversation about the result for eligible adults with non-crisis results. It requires explicit consent and is disabled by default.
 - Anonymous browser ID for progress history and a delete-history action.
 - Optional 14-day email reminder with unsubscribe support.
 
-## 6. Proposed future follow-up (not in the current baseline)
+## 6. Optional in-browser voice pilot (disabled by default)
 
-The current product direction for a future voice feature is an outbound AI follow-up requested by the user after screening. It would use only a minimum, consented summary and necessary safety context. The backend would apply eligibility rules and initiate the call through a telephony provider; the LLM would join only after the person answers and reconfirms consent. The LLM would provide bounded support, not diagnosis, risk scoring, treatment, or emergency response.
+Eligible adults may start a turn-based voice conversation from the score card. The user must explicitly consent before microphone audio and a minimal result summary are sent to Google Gemini. The browser sends microphone PCM to a same-origin Flask WebSocket; Gemini 3.5 Transcribe recognizes it, Gemini 3.8 Flash generates a short reply, and Gemini 3.8 Flash-Lite TTS returns audio. Gemini file uploads are deleted after transcription; interactions use `store=false`. The service does not place or simulate a phone call.
 
-This proposal does not add a calling capability to the current MVP or authorize implementation. Emergency handling, age eligibility, human escalation, providers, client platform, contact verification, and retention remain open. The proposed initial pilot is adults-only and limited to non-urgent follow-ups, pending approval.
+The initial eligibility gate is adult (18+), level 2, and non-crisis. Crisis results do not start the conversation. A phrase scanner and a conservative model check can stop a concerning speech turn, but neither is reliable crisis detection; the system provides no emergency dispatch or human handoff. MindMitra does not persist audio, transcripts, or AI replies, but Google provider terms and limited safety/security retention still apply. Google's current Gemini API terms restrict use to professional/business purposes, prohibit consumer use and clinical/medical advice, and prohibit services likely accessed by people under 18. MindMitra is a consumer mental-health screening app with teen flows. Adult-only hosting addresses only the under-18 restriction; it does not resolve the consumer-use or medical-advice restrictions. Keep Gemini disabled unless Google confirms in writing that this exact use is permitted, or the project switches to a provider whose terms permit it. Keep the feature off until safety, Telugu-language, privacy/security, and provider reviews in the [risk plan](../04-security-privacy/RISK_SECURITY_PRIVACY_PLAN.md) are complete. See the [browser voice blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md).
 
 ## 7. Success measures (proposed)
 

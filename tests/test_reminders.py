@@ -133,6 +133,14 @@ def test_reminder_api_saves_and_rejects(client, path):
     assert [x[2] for x in r.due(path, now=9e12)] == ["te"]
 
 
+def test_reminders_are_disabled_in_public_demo(client, monkeypatch, path):
+    monkeypatch.setenv("MINDMITRA_PUBLIC_DEMO", "1")
+    response = client.post("/api/reminder", json={"email": "a@b.com"})
+    assert response.status_code == 403
+    assert response.get_json() == {"error": "reminders_disabled_in_public_demo"}
+    assert r.due(path, now=9e12) == []
+
+
 def test_unknown_language_falls_back_to_english(client, path):
     client.post("/api/reminder", json={"email": "a@b.com", "lang": "xx"})
     assert r.due(path, now=9e12)[0][2] == "en"

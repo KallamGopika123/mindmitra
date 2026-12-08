@@ -77,4 +77,4 @@ def test_delete_leaves_reminders_alone_because_they_are_not_linked(client):
     client.post("/api/delete", json={"uid": "u1"})
     assert len(reminders.due(m.DB, now=9e12)) == 1                       # unsubscribe link is the way to stop it
     tables = {t[0] for t in sqlite3.connect(m.DB).execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert tables == {"results", "reminders"}
+    assert tables == {"results", "reminders", "web_voice_capabilities"}

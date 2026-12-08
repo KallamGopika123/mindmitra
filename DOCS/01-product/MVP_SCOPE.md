@@ -16,12 +16,13 @@ Deliver a usable bilingual web screening flow that presents age-appropriate ques
 - Anonymous local browser ID; saved score history, chart, and user-triggered result deletion.
 - Optional single email reminder, stored separately from result records, with an unsubscribe token.
 - Scripted, optional, in-browser support choices and device read-aloud where supported.
+- Optional, user-started, turn-based AI voice conversation for eligible adult non-crisis results; disabled by default.
 - Automated pytest suite.
 
 ## Explicitly out of scope
 
 - Diagnosis, treatment, therapy, medical advice, or guaranteed crisis detection.
-- Live speech input, AI-generated conversation, ElevenLabs connection, outbound calling, or automated contact.
+- Outbound calling, SMS/OTP, automated contact, and fake incoming-call screens.
 - Accounts, identity verification, clinician dashboard, or a staffed support service.
 - Automatic location collection or unreviewed resource lookup.
 - Transcript retention, cross-session agent memory, or sending screening answers to an AI model.
@@ -37,11 +38,12 @@ Deliver a usable bilingual web screening flow that presents age-appropriate ques
 6. Results can be reviewed and deleted using the same anonymous browser ID.
 7. Reminder email storage remains separate from screening results and unsubscribe removes the reminder.
 8. Automated tests pass and known clinical/content limitations are shown to users/operators.
+9. The voice conversation is opt-in, unavailable for crisis results, disabled by default, and does not persist audio or transcripts.
 
 ## Release boundary
 
 This scope describes the current project baseline, not a production-ready public service. Before external deployment, complete the reviews and controls in the [risk and privacy plan](../04-security-privacy/RISK_SECURITY_PRIVACY_PLAN.md) and [deployment runbook](../07-operations/DEPLOYMENT_OPERATIONS_RUNBOOK.md).
 
-## Voice-agent status
+## Browser voice status
 
-An opt-in outbound AI follow-up is now the **proposed future direction**, described in the [voice follow-up blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md). It remains outside this MVP and is not implemented or approved for launch. The current scripted read-aloud flow is not a conversational agent and does not capture microphone audio. Emergency handling, age eligibility, human escalation, providers, platform, and retention must be decided before implementation.
+The score card can offer an optional in-browser AI conversation to adults with eligible level-2, non-crisis results. The user starts it and consents before microphone audio, a minimal score summary, and recent conversation turns are sent to Google Gemini for speech recognition, replies, and spoken responses. There is no phone call, phone number, OTP, or telecom provider. It is disabled by default. Google's current Gemini API terms restrict use to professional/business purposes, prohibit consumer use and clinical/medical advice, and prohibit services likely accessed by minors. MindMitra is a consumer mental-health screening app with teen flows. Adult-only hosting addresses only the under-18 restriction; it does not resolve consumer-use or medical-advice restrictions. Do not enable Gemini without Google's written confirmation that this exact use is allowed, or switch to a provider whose terms permit it. Phrase scanning and model checking are not reliable crisis detection and do not provide emergency dispatch or human handoff. See the [browser voice blueprint](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md) for scope and known gaps.

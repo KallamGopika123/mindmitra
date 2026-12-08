@@ -80,6 +80,32 @@ def test_ui_endpoint_returns_language(client):
     assert client.get("/api/ui?lang=zz").get_json()["lang"] == "en"
 
 
+def test_public_preview_ui_shows_temporary_data_warning(client, monkeypatch):
+    monkeypatch.setenv("MINDMITRA_PUBLIC_DEMO", "1")
+    monkeypatch.setattr(m.voice_chat, "is_available", lambda: True)
+    monkeypatch.setitem(m.app.extensions, "mindmitra_age_assurance_verifier", lambda *_: True)
+    monkeypatch.setenv("MINDMITRA_ALLOWED_ORIGINS", "http://127.0.0.1:5083")
+    response = client.get("/api/ui?lang=en")
+    data = response.get_json()
+    assert "Public team preview" in data["public_demo_notice"]
+    assert "AI voice conversation is disabled" in data["public_demo_notice"]
+    assert data["voice_enabled"] is False
+    assert "not private" in data["ui"]["consent_p2"]
+    assert "private" not in data["ui"]["page_title"]
+
+
+def test_public_preview_ai_voice_notice_is_available_in_telugu(client, monkeypatch):
+    monkeypatch.setenv("MINDMITRA_PUBLIC_DEMO", "1")
+    data = client.get("/api/ui?lang=te").get_json()
+    assert "AI వాయిస్ సంభాషణ నిలిపివేయబడింది" in data["public_demo_notice"]
+
+
+def test_public_preview_warning_is_off_by_default(client, monkeypatch):
+    monkeypatch.delenv("MINDMITRA_PUBLIC_DEMO", raising=False)
+    response = client.get("/api/ui?lang=en")
+    assert response.get_json()["public_demo_notice"] == ""
+
+
 def test_score_and_level_do_not_depend_on_language(client):
     base = {"uid": "u", "age": 21, "answers": [2] * 8 + [0], "selfharm": False,
             "context": {"weeks": 6, "sleep": "poor", "support": "none", "trigger": "study"}}

@@ -2,4 +2,6 @@ venv/
 __pycache__/
 screening.db
 .env
+.env.*
+!.env.example
 outbox/

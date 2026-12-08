@@ -29,7 +29,7 @@ The app is then available at `http://127.0.0.1:5000`. The development server is 
 - Put user-facing copy in both `data/en.json` and `data/te.json`; preserve matching keys and placeholders.
 - Keep API and data documentation aligned with actual routes and persisted fields.
 - Changes to questionnaire wording, scoring thresholds, crisis behavior, safety phrases, or user-facing clinical claims require qualified review; tests alone are not clinical approval.
-- Do not implement outbound calling, provider connections, or speech capture until the proposed follow-up's emergency, eligibility, provider, and privacy decisions are approved. Transcript retention requires separate review.
+- Keep the optional browser voice feature disabled until safety, eligibility, provider, language, and privacy reviews are approved. Any change to its result context, retention, or human-escalation claims requires renewed review.
 - Update the relevant document in `DOCS/` when behavior, configuration, interfaces, or release operation changes.
 
 ## Pull request checklist

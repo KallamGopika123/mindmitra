@@ -3,17 +3,38 @@ Run: pip install -r requirements.txt && python app.py
 All user-facing text lives in data/en.json and data/te.json (one file per language).
 """
 import json, os, sqlite3, time
-from flask import Flask, request, jsonify
+from urllib.parse import urlsplit
+from dotenv import load_dotenv
+from flask import Flask, request, jsonify, Response
+from flask_sock import Sock
 
 from modules import reminders
+from modules import voice_chat
 from modules.safety import scan
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE, ".env"))
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+voice_sock = Sock(app)
 DB = os.environ.get("MINDMITRA_DB", os.path.join(BASE, "screening.db"))
 
 # ---------- language files ----------
 LANGUAGES = ("en", "te")
+PUBLIC_DEMO_NOTICES = {
+    "en": (
+        "Public team preview: anyone with this link can use the app. Use fictional test answers only; "
+        "do not enter real health or personal details. Test results are stored in a temporary database "
+        "on the host and will be deleted by the project owner after the preview. AI voice conversation "
+        "is disabled in this public preview."
+    ),
+    "te": (
+        "పబ్లిక్ టీమ్ ప్రివ్యూ: ఈ లింక్ ఉన్న ఎవరైనా యాప్‌ను ఉపయోగించవచ్చు. కల్పిత పరీక్ష సమాధానాలనే వాడండి; "
+        "నిజమైన ఆరోగ్య లేదా వ్యక్తిగత వివరాలు నమోదు చేయకండి. పరీక్ష ఫలితాలు హోస్ట్ కంప్యూటర్‌లోని తాత్కాలిక "
+        "డేటాబేస్‌లో నిల్వ ఉంటాయి; ప్రివ్యూ తర్వాత ప్రాజెక్ట్ నిర్వాహకుడు వాటిని తొలగిస్తారు. ఈ పబ్లిక్ "
+        "ప్రివ్యూలో AI వాయిస్ సంభాషణ నిలిపివేయబడింది."
+    ),
+}
 
 
 def load_lang(code):
@@ -27,6 +48,17 @@ LANG = {c: load_lang(c) for c in LANGUAGES}
 def tr(code):
     """Return the text for a language, falling back to English."""
     return LANG.get(code, LANG["en"])
+
+
+def _request_has_verified_adult():
+    verifier = app.extensions.get("mindmitra_age_assurance_verifier")
+    if not callable(verifier):
+        return False
+    try:
+        return verifier(request) is True
+    except Exception:
+        app.logger.warning("Age assurance verification is unavailable.")
+        return False
 
 
 # ---------- scoring data that does not depend on language ----------
@@ -143,6 +175,7 @@ def result_texts(lang, track, level, trigger, crisis):
 def db():
     con = sqlite3.connect(DB)
     con.execute("CREATE TABLE IF NOT EXISTS results(uid TEXT, ts REAL, track TEXT, score INT, level INT, context TEXT)")
+    voice_chat.purge_expired(con)
     return con
 
 
@@ -161,8 +194,36 @@ def as_checkins(rows):
 @app.get("/api/ui")
 def get_ui():
     code = request.args.get("lang", "en")
-    L = tr(code)
-    return jsonify(lang=code if code in LANG else "en", ui=L["ui"], context=L["context"], crisis=L["crisis"])
+    lang = code if code in LANG else "en"
+    L = tr(lang)
+    public_demo = os.environ.get("MINDMITRA_PUBLIC_DEMO") == "1"
+    ui = dict(L["ui"])
+    if public_demo:
+        if lang == "te":
+            ui["page_title"] = "MindMitra పబ్లిక్ టీమ్ డెమో"
+            ui["consent_title"] = "MindMitra టీమ్ డెమో"
+            ui["consent_p2"] = (
+                "ఇది పబ్లిక్ ప్రివ్యూ; కల్పిత పరీక్ష సమాధానాలనే వాడండి. నిజమైన ఆరోగ్య లేదా వ్యక్తిగత వివరాలు నమోదు చేయకండి."
+            )
+        else:
+            ui["page_title"] = "MindMitra public team demo"
+            ui["consent_title"] = "MindMitra team demo"
+            ui["consent_p2"] = (
+                "This public preview is not private. Use fictional test answers only; do not enter real health or personal details."
+            )
+    return jsonify(
+        lang=lang,
+        ui=ui,
+        context=L["context"],
+        crisis=L["crisis"],
+        public_demo_notice=PUBLIC_DEMO_NOTICES[lang] if public_demo else "",
+        voice_enabled=(
+            voice_chat.is_available()
+            and callable(app.extensions.get("mindmitra_age_assurance_verifier"))
+            and bool(os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").strip())
+            and not public_demo
+        ),
+    )
 
 
 @app.get("/api/track")
@@ -225,9 +286,29 @@ def assess():
     con.close()
     hist = [c["score"] for c in checkins]
     texts = result_texts(d.get("lang", "en"), track, level, ctx.get("trigger", ""), crisis)
-    return jsonify(score=score, level=level, track=track, crisis=crisis, monitor=monitor, risk_points=pts,
-                   history=hist, checkins=checkins, trend=info["direction"], change=info["change"],
-                   chart=CHART[inst], counselor=level >= 2, **texts)
+    voice_token = None
+    if age >= 18 and _request_has_verified_adult():
+        voice_token = voice_chat.issue_result_token(
+            DB, uid, track, score, level, crisis, d.get("lang", "en")
+        )
+    response = jsonify(
+        score=score,
+        level=level,
+        track=track,
+        crisis=crisis,
+        monitor=monitor,
+        risk_points=pts,
+        history=hist,
+        checkins=checkins,
+        trend=info["direction"],
+        change=info["change"],
+        chart=CHART[inst],
+        counselor=level >= 2,
+        voice_token=voice_token,
+        **texts,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.post("/api/check_text")
@@ -261,12 +342,15 @@ def delete_data():
     n = con.execute("DELETE FROM results WHERE uid=?", (uid,)).rowcount
     con.commit()
     con.close()
+    voice_chat.delete_for_uid(DB, uid)
     return jsonify(deleted=n)
 
 
 @app.post("/api/reminder")
 def set_reminder():
     """Opt in to one reminder email. Only the email, language and due date are stored (no answers, no user id)."""
+    if os.environ.get("MINDMITRA_PUBLIC_DEMO") == "1":
+        return jsonify(error="reminders_disabled_in_public_demo"), 403
     d = request.get_json(force=True, silent=True) or {}
     email = d.get("email", "")
     if not reminders.valid_email(email):
@@ -288,10 +372,85 @@ def unsubscribe():
             f'<p>{tr(lang)["ui"]["unsub_done"]}</p></body></html>')
 
 
+def _voice_origin_allowed():
+    origin = request.headers.get("Origin", "")
+    parsed = urlsplit(origin)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+    ):
+        return False
+    if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    expected_origins = {
+        configured.strip().rstrip("/").casefold()
+        for configured in os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").split(",")
+        if configured.strip()
+    }
+    return f"{parsed.scheme}://{parsed.netloc}".casefold() in expected_origins
+
+
+@app.post("/api/voice-consent")
+def record_browser_voice_consent():
+    if not voice_chat.is_available():
+        return jsonify(error="voice_unavailable"), 403
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_consent_required"), 400
+    if data.get("consent") is not True:
+        return jsonify(error="voice_consent_required"), 400
+    if not voice_chat.record_result_consent(DB, data.get("token")):
+        return jsonify(error="voice_capability_invalid_or_expired"), 403
+    return jsonify(ok=True)
+
+
+@voice_sock.route("/api/voice-session")
+def browser_voice_session(ws):
+    if not voice_chat.is_available() or not _voice_origin_allowed():
+        ws.close()
+        return
+    try:
+        voice_chat.serve_session(
+            ws,
+            DB,
+            app.logger,
+            {code: tr(code)["crisis"] for code in LANGUAGES},
+        )
+    except voice_chat.VoiceConfigurationError as error:
+        app.logger.warning("Browser voice configuration error: %s", error)
+        ws.close()
+
+
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
 
 
+@app.get("/healthz")
+def health_check():
+    return jsonify(status="ok")
+
+
+@app.get("/readyz")
+def readiness_check():
+    con = None
+    try:
+        con = db()
+        con.execute("SELECT 1")
+    except sqlite3.Error:
+        return jsonify(status="not_ready"), 503
+    finally:
+        if con is not None:
+            con.close()
+    return jsonify(status="ready")
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=False)

@@ -41,5 +41,5 @@ Do not use the development server or debug mode in production. Do not inspect us
 - The safety phrase scanner may miss indirect expressions and flag benign text.
 - Telugu text, plain-language adaptations, cutoffs, and contact resources need qualified review.
 - The teen track currently uses PHQ-9 items; age-specific wording requires review.
-- The guided support/read-aloud flow is scripted and is not a live agent or emergency service.
+- The guided support/read-aloud flow is scripted and is not a live agent. An optional browser AI voice prototype may be offered only for eligible results when enabled; it is not clinical care or an emergency service. No outbound-call feature is available.
 - No formal account recovery or cross-device history is available.

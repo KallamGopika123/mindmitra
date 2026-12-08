@@ -15,9 +15,9 @@ This plan describes risks visible from the current source and identifies control
 | Anonymous UID and language | Browser local storage; UID used in API payloads | Pseudonymous, client-controlled identifier; not proof of identity or authorization. |
 | Reminder email, language, due time, unsubscribe token | Separate `reminders` SQLite table | Personal contact data. No result UID is stored in this table. Restrict access and delete sent/unsubscribed records. |
 | SMTP credentials | Environment variables at runtime | Secret. Never commit, print, or expose to client. Rotate if exposed. |
-| Voice audio/transcript | Not collected by current app; proposed future call may process audio through external providers | Provider processing, retention, training use, region, and deletion are undecided. Review and disclose before any call pilot; no recording or transcript retention is the proposed default. |
-| Call phone number and consent | Not collected by current app; proposed future opt-in calling only | Would be sensitive contact/consent data. Store separately from screening results, restrict access, prevent abusive calls, and define deletion before implementation. |
-| Minimal screening context for a call | Not sent to an LLM by current app; a limited summary/safety context is proposed | Must be minimized, consented, and separated from direct identifiers. Never send the full answer set or optional note by default. |
+| Browser voice audio/transcript | After explicit consent, audio is uploaded to Google Gemini for transcription; recognized text, recent in-session turns, and minimal score context are sent to Gemini for replies; generated text may be sent for synthesis | MindMitra does not persist audio, transcripts, or replies. It deletes temporary uploads after transcription and Interactions use `store=false`; if deletion fails, the provider Files API may retain files for up to 48 hours. Provider-side security processing/retention still applies. Use paid-tier processing for real-user content and verify current terms. |
+| Voice capability and score summary | Short-lived capability stored hashed with minimal result context in SQLite; one-use and ten-minute expiry | Bearer capability, not identity authentication. Expired tokens are invalid immediately and stale rows are purged on subsequent database use; protect database access. |
+| Legacy phone-flow data | Possible existing contact/status rows in `followup_eligibility` and `followup_jobs` tables | No new phone requests are created. Retain the temporary purge job until the approved retention window ends; do not delete screening data. |
 
 ## 3. Risk register
 
@@ -30,12 +30,14 @@ This plan describes risks visible from the current source and identifies control
 | R-05 | SQLite file is lost, copied, or read by an unauthorized operator | Local file storage; no backup policy defined | Restrict filesystem permissions, define encrypted backup/retention/deletion, and rehearse restore. |
 | R-06 | Reminder email or SMTP credential is exposed | Email is stored separately; deployment controls unknown | Protect DB and environment secrets; use TLS; restrict SMTP account; rotate credentials; never include screening content in email. |
 | R-07 | Telugu text, modified wording, cutoffs, or age policy is misunderstood | Not clinically/language validated | Review with qualified counselor/psychologist and fluent Telugu reviewer; record approval and review date. |
-| R-08 | Future voice provider stores/processes audio or transcript contrary to user expectations | No integration; provider not finalized | Keep integration on hold until provider terms, region, retention, training use, consent, deletion, and failure behavior are reviewed. Proposed default: no recording or transcript retention, subject to provider verification. |
-| R-09 | A future AI agent misses a crisis, gives harmful advice, or is mistaken for a clinician | Agent not integrated | Keep safety transitions and call eligibility deterministic; constrain the LLM to supportive language; do not use it as the risk assessor or emergency service; require qualified review and rollback. |
-| R-10 | Debug mode or development server is exposed to the internet | `app.py` enables debug mode for local run | Use a production WSGI server with debug disabled, HTTPS, protected configuration, and deployment review. |
-| R-11 | An attacker or accidental duplicate request causes unwanted or abusive outbound calls | No call API exists; current UID is client-controlled | Require explicit consent, number verification or equivalent abuse controls, rate limits, idempotency, cancellation, and authenticated provider callbacks before public use. |
-| R-12 | A call reaches the wrong person or reveals screening information in voicemail | No call flow exists | Disclose AI identity first, verify the intended recipient and privacy before discussing sensitive information, never include screening details in caller ID/messages/voicemail, and define retry behavior. |
-| R-13 | Speech recognition errors or language mismatch hide a safety signal | No speech processing exists | Evaluate English, Telugu, code-switching, accents, and ASR uncertainty. A missing phrase match must not be treated as proof of safety; keep help controls and conservative reviewed fallback behavior. |
+| R-08 | Google processes browser voice audio/transcripts contrary to user expectations | Browser voice is disabled by default; Gemini terms and account handling are not approved | Disclose audio, minimal result context, and conversation-turn sharing before consent; require paid tier, review current terms and provider retention, and test privately with synthetic content. |
+| R-09 | AI output or phrase scanning misses a crisis or is mistaken for care | Browser voice uses a phrase-based scan; it is not a validated safety system | Keep the feature off pending qualified review; preserve visible human/emergency resources; do not describe the scan as crisis detection or clinical care. |
+| R-10 | Development server is exposed as a production service | The local Flask server is not a production WSGI host, even with debug disabled | Use a production WSGI server with debug disabled, HTTPS, protected configuration, and deployment review. |
+| R-11 | Browser microphone captures audio unexpectedly or remains active after the user stops | Capture is controlled by an explicit speaking button and session controls; browser/device behavior varies | Verify start/stop, permission denial, tab close, disconnect, and cleanup in supported browsers; show clear recording/listening status. |
+| R-12 | A stolen or replayed capability starts an unauthorized voice session | Capability is short-lived, hashed, and intended for one use | Enforce one-use consumption, origin checks, expiry, and minimal scope; test concurrent replay and deletion behavior. |
+| R-13 | Telugu speech recognition or synthesis is inaccurate | Gemini speech quality is not validated for target users | Obtain fluent Telugu review; test accents/code-switching with synthetic content before any participant-facing release. |
+| R-14 | Gemini voice is used in a product likely accessed by minors, contrary to provider terms | The shared MindMitra app includes teen screening flows and has no age-assurance integration | Keep the Gemini feature off in the shared deployment. Require genuine age assurance and adult-only access controls; the server approval flag or self-reported age alone is not proof. |
+| R-15 | Intended use conflicts with Gemini terms restricting consumer use or clinical/medical advice | MindMitra is a consumer mental-health screening app; an AI conversation about results may be viewed as medical advice despite disclaimers | Keep the feature off until Google/provider and qualified legal reviewers approve the exact use case in writing, or choose a provider whose terms permit it. |
 
 ## 4. Baseline controls and required controls
 
@@ -58,24 +60,24 @@ This plan describes risks visible from the current source and identifies control
 - Complete qualified clinical, Telugu-language, accessibility, and privacy/security reviews.
 - Do not claim compliance with HIPAA, GDPR, or other regimes without a deployment-specific assessment.
 
-## 5. Proposed outbound calling privacy and safety gate
+## 5. Disabled-by-default browser voice prototype
 
-The current app has no calling feature. The proposed direction is an outbound call that the user explicitly requests after screening. The backend—not the LLM—must create and place the call after consent and eligibility checks. The LLM is a bounded conversational layer and cannot place calls, decide clinical risk, browse, infer location, or contact emergency services.
+The former Exotel outbound follow-up and Twilio/Gemini demo have been removed from the application. The optional replacement is a turn-based, user-started browser conversation using Gemini 3.5 Transcribe, Gemini 3.8 Flash, and Gemini 3.8 Flash-Lite TTS. It is not a telephone call and must remain disabled until safety, Telugu-language, privacy/security, deployment, provider, under-18, and intended-use terms reviews are completed.
 
-Before any integration or pilot:
+The browser voice feature is restricted server-side to opted-in adults with eligible level-2, non-crisis results. The browser requests microphone access only after the user accepts the disclosure and starts the session; audio is sent only while the user presses the speaking control. Gemini receives a minimal score summary and current/recent transcript turns, not the user's full answers, note, context, UID, or saved history. MindMitra does not persist audio, transcripts, or replies. Uploaded audio is deleted after transcription and Interactions use `store=false`, but Google may perform limited provider-side safety/security processing or retention.
 
-- Document the full flow across the app, call worker, telephony provider, speech provider, and LLM provider. Include subprocessors, processing regions, data transfers, provider logs, and incident contacts.
-- Define the consent wording and version, call purpose, eligibility policy, age scope, contact-number handling, verification/abuse controls, cancellation, and retry behavior.
-- Explain that voice audio is processed by providers even if MindMitra does not record or retain it. Verify no-training terms and actual provider retention/deletion behavior before making claims.
-- Proposed default: do not record calls or retain transcripts. Keep only minimal call status and consent evidence for a defined purpose and retention period. The exact period is open.
-- Keep phone numbers and call-job data separate from screening results. Send the LLM only a minimum, consented summary and necessary safety context; never send the optional note or full answer set by default.
-- Do not log phone numbers, screening answers, raw audio, transcripts, or prompts in routine application, proxy, analytics, crash, or provider logs.
-- Treat the current browser UID as untrusted; establish scoped authorization and anti-abuse controls before exposing an outbound-call endpoint.
-- Approve a deterministic eligibility and emergency policy. Urgent safety signals must show app-owned help immediately and must not automatically trigger a general-purpose AI call.
-- Offer human escalation only if a real, trained service is staffed and its availability and limits are clearly disclosed. Do not imply monitoring or emergency dispatch.
-- Complete qualified mental-health, Telugu-language, privacy, security, and local telecom/legal review before a controlled pilot.
+Before enabling:
 
-The detailed proposed call sequence and open decisions are in [MINDMITRA_AGENT_BLUEPRINT.md](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md). This gate does not mean the feature is approved or implemented.
+- Keep `MINDMITRA_WEB_VOICE_ENABLED=0` and all Gemini approval gates at `0` until the required reviews and private deployment checks are complete.
+- Do not enable Gemini voice in the current shared deployment likely to be accessed by minors. A separate adult-only deployment addresses only the under-18 restriction, not the consumer-use or medical-advice restrictions.
+- Do not enable Gemini voice for this consumer mental-health product until provider/legal reviewers confirm in writing that its consumer/clinical intended use complies with the current terms; disclaimers do not establish this.
+- Verify Gemini paid-tier account use, terms, data handling, billing, and retention; configure credentials only in the server secret manager.
+- Require HTTPS/WSS in deployment; verify same-origin access, mic permission denial, explicit start/stop, session termination, and logging redaction.
+- Test English/Telugu recognition, synthesis, accents, code-switching, safety messaging, and accessibility with qualified reviewers and synthetic content.
+- Preserve visible safety resources. The phrase scanner is unvalidated and does not provide crisis detection, emergency dispatch, or human handoff.
+- Keep the temporary legacy retention job until existing phone-flow data has passed its approved retention window. Do not remove screening history or the database as part of this migration.
+
+The detailed boundary is in [MINDMITRA_AGENT_BLUEPRINT.md](../03-architecture/MINDMITRA_AGENT_BLUEPRINT.md).
 
 ## 6. Incident response outline
 

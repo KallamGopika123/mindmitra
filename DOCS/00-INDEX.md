@@ -17,7 +17,7 @@ The root [README](../README.md) remains the quick-start guide for setup, tests, 
 ## 03 — Architecture
 
 - [Current Architecture](03-architecture/ARCHITECTURE.md)
-- [Voice Support Agent Blueprint](03-architecture/MINDMITRA_AGENT_BLUEPRINT.md) — integration is on hold.
+- [Browser Voice Blueprint](03-architecture/MINDMITRA_AGENT_BLUEPRINT.md) — disabled-by-default prototype; reviews and live provider checks remain.
 
 ## 04 — Security and privacy
 
@@ -40,6 +40,18 @@ The root [README](../README.md) remains the quick-start guide for setup, tests, 
 ## 08 — Releases
 
 - [Changelog](08-releases/CHANGELOG.md)
+
+## Execution reports and deployment preparation
+
+- [Project Audit Report](../PROJECT_AUDIT_REPORT.md)
+- [Implementation Changelog](../IMPLEMENTATION_CHANGELOG.md)
+- [Gemini Integration Report](../GEMINI_INTEGRATION_REPORT.md)
+- [Voice AI Test Report](../VOICE_AI_TEST_REPORT.md)
+- [Security Audit Report](../SECURITY_AUDIT_REPORT.md)
+- [Azure Deployment Guide](../AZURE_DEPLOYMENT_GUIDE.md)
+- [Environment Setup Guide](../ENVIRONMENT_SETUP_GUIDE.md)
+- [Final Project Readiness Report](../FINAL_PROJECT_READINESS_REPORT.md)
+- [Academic Demonstration Workflow](../ACADEMIC_DEMO_WORKFLOW.md)
 
 ## Maintenance
 

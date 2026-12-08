@@ -1,6 +1,6 @@
 # MindMitra API and Data Specification
 
-**Status:** Current API baseline plus proposed, unimplemented follow-up boundary; not a stable public contract | **Last updated:** 2026-12-06 | **Base path:** `/api` | **Versioning:** Current routes are unversioned. No compatibility guarantee is defined.
+**Status:** Current API baseline plus disabled-by-default browser voice prototype; not a stable public contract | **Last updated:** 2026-12-06 | **Base path:** `/api` | **Versioning:** Current routes are unversioned. No compatibility guarantee is defined.
 
 ## 1. Conventions
 
@@ -14,7 +14,7 @@
 
 ### `GET /api/ui?lang=en|te`
 
-Returns `lang`, `ui`, `context`, and `crisis`. Unknown language returns English content and `lang: "en"`.
+Returns `lang`, `ui`, `context`, `crisis`, and `voice_enabled`. Unknown language returns English content and `lang: "en"`. Browser voice is enabled only when the feature flag, Gemini settings, paid-tier/terms/adult-only gates, public-demo restriction, a trusted age-assurance integration, and a configured allowed-origin list are all present. The current app has no age-assurance integration, so it remains unavailable.
 
 ### `GET /api/track?age=<integer>&lang=en|te`
 
@@ -54,7 +54,13 @@ Expected JSON:
 
 For PHQ, `answers` contains nine integers 0–3. For GDS, it contains 15 integers 0 or 1. `context`, `selfharm`, `note`, and `lang` are optional in the current handler; `uid`, `age`, and `answers` are required.
 
-Successful response includes `score`, `level`, `track`, `crisis`, `monitor`, `risk_points`, `history`, `checkins`, `trend`, `change`, `chart`, `counselor`, `label`, `level_name`, `advice`, `tips`, and `crisis_text`. Invalid assessment values return HTTP 400 with `{"error":"Invalid input."}` when caught by route validation. The note is scanned but not stored in the result row.
+Successful response includes `score`, `level`, `track`, `crisis`, `monitor`, `risk_points`, `history`, `checkins`, `trend`, `change`, `chart`, `counselor`, `label`, `level_name`, `advice`, `tips`, and `crisis_text`. Invalid assessment values return HTTP 400 with `{"error":"Invalid input."}` when caught by route validation. The note is scanned but not stored in the result row. When browser voice is enabled, an eligible adult non-crisis result may additionally receive a short-lived `voice_token`; it is not returned for other results.
+
+The submitted age determines the screening track but is not trusted age verification. A voice capability is issued only when age is at least 18 and trusted server code registered as `app.extensions["mindmitra_age_assurance_verifier"]` verifies the current request and returns exactly `True`; a client-supplied age or `verified_adult` field cannot satisfy this check.
+
+### `POST /api/voice-consent`
+
+Requires an origin listed in `MINDMITRA_ALLOWED_ORIGINS`, available voice configuration, a valid affirmative JSON `consent: true`, and an unexpired result capability. Records the consent timestamp and disclosure version against that capability. The voice WebSocket rejects starts lacking that server-side consent receipt even if the start message contains `consent: true`. This order-of-operations check does not authenticate the user or prove a human saw the disclosure; the app currently has no authenticated identity.
 
 ### `POST /api/check_text`
 
@@ -66,7 +72,7 @@ Request: `{"uid":"browser-generated-id"}`. No data: `{"checkins":[]}`. Otherwise
 
 ### `POST /api/delete`
 
-Request: `{"uid":"browser-generated-id"}`. Response: `{"deleted":<row-count>}`. It deletes result rows only; reminder records are deliberately separate.
+Request: `{"uid":"browser-generated-id"}`. Response: `{"deleted":<row-count>}`. It deletes result rows and outstanding voice capabilities for the supplied UID; reminder records are deliberately separate.
 
 ### `POST /api/reminder`
 
@@ -80,14 +86,19 @@ Removes the matching reminder token and returns a localized HTML confirmation. U
 
 Serves the single-page web app.
 
+### `GET /healthz` and `GET /readyz`
+
+`/healthz` returns `{"status":"ok"}` when the process can respond. `/readyz` checks whether the configured SQLite database can be opened and queried; it returns HTTP 503 with `{"status":"not_ready"}` on database errors. Neither endpoint checks Gemini availability or implies production readiness. HTTP request bodies are limited to 64 KiB; WebSocket audio has its own per-turn limit.
+
 ## 3. Data model
 
 | Table | Columns | Purpose |
 |---|---|---|
 | `results` | `uid TEXT`, `ts REAL`, `track TEXT`, `score INT`, `level INT`, `context TEXT` | Screening history and context JSON. No email or note column. |
 | `reminders` | `token TEXT PRIMARY KEY`, `email TEXT UNIQUE`, `lang TEXT`, `due_ts REAL` | Pending one-time reminders. No result UID or answers. |
+| `web_voice_capabilities` | `token_hash TEXT PRIMARY KEY`, `uid_hash TEXT`, `track TEXT`, `score INTEGER`, `level INTEGER`, `crisis INTEGER`, `lang TEXT`, `expires_at REAL`, `consent_at REAL`, `consent_version TEXT` | Short-lived, single-use capability, minimum result context, and consent-flow receipt; not conversation content. Consent receipt is not authenticated user identity. |
 
-Tables are created at runtime with `CREATE TABLE IF NOT EXISTS`. There is no migration framework, retention job for results, or defined index strategy beyond SQLite primary/unique constraints.
+Tables are created at runtime with `CREATE TABLE IF NOT EXISTS`. There is no migration framework, retention job for results, or defined index strategy beyond SQLite primary/unique constraints. Voice capabilities expire after ten minutes; they are consumed on use, and stale rows are purged during subsequent app database operations or user data deletion.
 
 ## 4. Error and compatibility policy
 
@@ -99,31 +110,22 @@ Current code does not use a version prefix and does not define a stable public A
 - document authentication/rate limiting and privacy controls;
 - add contract tests for request and response schemas.
 
-Do not treat the proposed follow-up endpoints in the agent blueprint as implemented routes.
+## 5. Optional browser voice session (implemented; disabled by default)
 
-## 5. Proposed outbound follow-up API (not implemented)
+This is an opt-in, turn-based voice conversation inside the web app. It does not place or imitate a telephone call. It is limited to adults (18+) with an eligible level-2, non-crisis result. The user must explicitly consent before the microphone is used or result context is sent to Google Gemini. `POST /api/assess` never starts a session; when browser voice is configured, it may return a short-lived, single-use capability for that eligible result.
 
-The product proposal is an outbound call requested by the user after screening. No call-related route or data model currently exists. Do not add a call automatically to `POST /api/assess`; keep screening response time and call consent separate.
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/ui` | Returns `voice_enabled` only when the feature flag, Gemini configuration, and approval gates are valid. |
+| POST | `/api/assess` | Returns `voice_token` only for an eligible adult non-crisis result when voice is enabled. |
+| WebSocket | `/api/voice-session` | Same-origin, server-consent-receipt-gated, single-use session. The first message must include the capability, `consent: true`, and the capability must already have a valid server-side consent receipt; binary messages carry 16 kHz mono PCM; audio is capped at 30 seconds per turn, eight turns and ten minutes per session; `end_turn` requests transcription and a spoken AI reply; `end` closes the session. |
 
-A possible future API boundary is:
+The token expires after ten minutes, is stored hashed with minimal result context, and is consumed once. It is deleted when the user deletes their result data. Gemini receives the live audio for transcription, a minimal result summary (questionnaire, score, level, and non-crisis status), language, and the current/recent in-session transcript turns after consent; Gemini TTS may receive the generated reply for synthesis. The provider does not receive full answers, the optional note, context, browser UID, or saved history. MindMitra does not persist audio, transcripts, or AI replies. Files API uploads are deleted after transcription; if deletion fails, provider file retention of up to 48 hours may apply. Interactions calls use `store=false`, but provider-side security processing and retention remain subject to Google's terms.
 
-```text
-POST   /api/follow-ups
-  Create one call request after explicit consent and server-side eligibility checks.
-  Return a coarse job status; do not wait for the call to complete.
+Configure `GEMINI_API_KEY` and the model/voice settings on the server. Enabling also requires `MINDMITRA_WEB_VOICE_ENABLED=1`, `MINDMITRA_GEMINI_PAID_TIER_CONFIRMED=1`, `MINDMITRA_GEMINI_TERMS_APPROVED=1`, `MINDMITRA_GEMINI_ADULT_ONLY_DEPLOYMENT=1`, an age verifier, an origin allowlist, and `MINDMITRA_PUBLIC_DEMO` not equal to `1`. These flags do not replace legal/provider review. Google's current Gemini API terms restrict use to professional/business purposes, prohibit consumer use and clinical/medical advice, and prohibit services likely accessed by minors; MindMitra is a consumer mental-health app with teen flows. Adult-only hosting addresses only the age restriction. Do not enable Gemini voice unless Google confirms in writing that this exact use is permitted, or switch to a provider whose terms permit it. Production requires HTTPS/WSS; `MINDMITRA_PUBLIC_URL`, Exotel, Twilio, phone numbers, OTP, and DLT are not used by this feature.
 
-GET    /api/follow-ups/{id}
-  Return the status of an authorized call request.
+The existing phrase scan runs first; a deterministic heuristic also blocks common transcript attempts to instruct or override the safety classifier. If neither matches, a conservative Gemini check can stop ordinary AI handling and return fixed localized safety guidance. The classifier's trusted instructions and transcript are separate Interactions API system-instruction and user-input fields, not concatenated prompt text. These checks do not reliably detect every crisis and do not provide emergency dispatch or human handoff. Ambiguous classifier output fails closed to fixed localized guidance; provider-check failure ends the session without an ordinary reply. Keep the feature off pending qualified safety, Telugu-language, privacy/security, provider, and under-18 terms review.
 
-DELETE /api/follow-ups/{id}
-  Cancel a pending call or revoke consent where provider state allows.
+## 6. Retired phone-call routes and legacy data cleanup
 
-POST   /api/provider/call-events
-  Receive authenticated telephony status callbacks.
-```
-
-Exact payloads, authorization, number verification, scheduling, retry rules, and status values are undecided. The current browser UID is client-controlled and is not authentication. Before implementing these routes, define abuse prevention, scoped access, callback signature verification, input validation, and error behavior.
-
-The call worker—not the LLM—requests the outbound call from the telephony provider. Only after the recipient answers and reconfirms consent may the conversation service receive the minimum approved context. Do not pass the phone number, full screening answers, optional note, or saved history to the LLM. Keep provider credentials server-side. The LLM receives no dial-call or arbitrary network tool.
-
-Any future call-job schema must separately document contact number, consent evidence/version, requested language/time, minimal context reference, status, and retention/deletion. Do not add these fields to `results` by default or link reminder-email records to call records. Provider processing of audio and generated speech must be documented even if MindMitra does not retain recordings or transcripts.
+The Exotel score-card call flow and the separate Twilio/Gemini fictional phone demo have been removed from the application. Their phone-provider routes and CLI are no longer available. Existing `followup_eligibility` and `followup_jobs` tables are not dropped automatically. `python purge_followups.py` remains temporarily to expire old phone data in the configured SQLite database; it creates no new call requests. Keep it scheduled until the legacy retention window has elapsed, then it can be retired. Do not delete the screening database as part of this feature change.

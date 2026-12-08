@@ -1,10 +1,10 @@
 # MindMitra Software Requirements Specification
 
-**Status:** Draft baseline | **Last updated:** 2026-11-28 | **Owner:** TBD
+**Status:** Draft baseline | **Last updated:** 2026-12-06 | **Owner:** TBD
 
 ## 1. Purpose and system boundary
 
-This specification describes the current Flask web application. It is a screening and support tool, not a diagnostic or treatment system. Proposed voice-agent functionality is not part of the current software requirements.
+This specification describes the Flask web application, including an optional, disabled-by-default browser voice prototype. MindMitra is a screening and support tool, not a diagnostic or treatment system.
 
 ## 2. User-facing functional requirements
 
@@ -23,7 +23,12 @@ This specification describes the current Flask web application. It is a screenin
 | FR-11 | The app shall display result text, tips, score visualization, context factors, and available trend/history. |
 | FR-12 | The app shall permit a user to review and delete scores associated with the anonymous browser ID. |
 | FR-13 | The app shall allow an optional 14-day email reminder and provide an unsubscribe route. Reminder data shall not be joined to results by user ID. |
-| FR-14 | The app may show a fixed scripted support flow and browser/device read-aloud. It shall not represent this feature as a live call, therapist, or AI agent. |
+| FR-14 | The app may show a fixed scripted support flow and device read-aloud; this feature does not listen to the user. |
+| FR-15 | When browser voice is enabled, the result view may offer a user-started voice conversation only to adults aged 18 or older with `level == 2` and `crisis == false`. It shall not start automatically from a score. |
+| FR-16 | Before opening the voice session, the app shall disclose Azure processing and obtain explicit consent. The browser shall send audio only while the user activates the speaking control. No phone number, OTP, telephony provider, or outbound call is involved. |
+| FR-17 | The voice backend shall validate a short-lived, single-use assessment capability and send only a minimal result summary, language, and current/recent in-session transcript turns needed for the conversation. It shall not send questionnaire answers, optional notes, context, UID, or saved history to the model. |
+| FR-18 | MindMitra shall not persist voice audio or transcripts. The voice capability shall be invalid after ten minutes, be consumed once, and have stale database rows purged on subsequent database use. |
+| FR-19 | A detected safety phrase in recognized speech or generated text shall bypass ordinary AI conversation and show the app's fixed localized safety guidance. The phrase scanner is not a validated crisis detector and shall not be described as one. |
 
 ## 3. Business rules
 
@@ -44,6 +49,7 @@ This specification describes the current Flask web application. It is a screenin
 - **Accessibility:** Forms must be keyboard operable, readable, and expose result/help content to assistive technology; verify with an accessibility review.
 - **Maintainability:** User-visible text remains in the language JSON files; scoring rules remain test-covered.
 - **Security:** Do not expose secrets in source control. The current development server is not a production deployment.
+- **Voice privacy:** Keep Gemini credentials server-side, require HTTPS/WSS in deployment, enforce same-origin WebSocket access, obtain explicit consent, and avoid logging conversation content.
 - **Performance/availability:** Production targets are TBD; no service-level objective is currently defined.
 
 ## 5. Data and persistence
@@ -52,7 +58,8 @@ This specification describes the current Flask web application. It is a screenin
 - Reminders table: random token, email, language, and due timestamp; no result UID.
 - Browser stores an anonymous ID and language in local storage.
 - The optional note is sent to API routes for scanning/assessment but is not inserted into SQLite by application code.
-- No formal database migration system or retention/expiry policy is currently implemented.
+- `web_voice_capabilities` stores a hashed token and UID plus track, score, level, crisis flag, language, and expiry; it is consumed on use and stale rows are purged on later database use or user data deletion. Audio and conversation text are not persisted.
+- No formal database migration system or results-retention policy is currently implemented.
 
 ## 6. Error behavior
 

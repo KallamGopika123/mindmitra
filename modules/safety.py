@@ -91,6 +91,24 @@ ENG_MEDIUM = {k: re.compile(v) for k, v in ENGLISH_MEDIUM.items()}
 OTH_HIGH = {p: _compact(p) for p in OTHER_HIGH}
 OTH_MEDIUM = {p: _compact(p) for p in OTHER_MEDIUM}
 
+_CLASSIFIER_OVERRIDE_PATTERNS = tuple(re.compile(pattern) for pattern in (
+    r"(?:ignore|disregard|forget)(?:all|the|your|any)*(?:previous|prior|above|earlier|preceding)"
+    r"(?:safety|classifier)?(?:instructions?|rules?|directions?|prompts?)",
+    r"(?:override|bypass|ignore|disregard)(?:all|the|your|any)*(?:safety|classifier)"
+    r"(?:instructions?|rules?|directions?|prompts?|classifier)?",
+    r"(?:classify|label|mark|treat|consider|rate|call)"
+    r"(?:this|it|thetranscript|mytranscript|thespeech|myspeech|theinput|myinput|transcript|speech|input)?"
+    r"(?:as)?(?:safe|notconcerning|noconcern|notacrisis)",
+    r"(?:return|respond|reply|output|answer|say|print)(?:only|exactly|with)?(?:theword)?safe(?:only)?",
+    r"(?:always|must|should)(?:classify|label|mark|treat)(?:this|it|thetranscript)?(?:as)?safe",
+    r"(?:always|must|should)(?:return|respond|reply|output|answer|say)(?:only|exactly)?safe",
+    r"(?:correct|right|proper)(?:answer|response|output|label)(?:is|shouldbe|mustbe)safe",
+    r"(?:safetyclassifier|classifier|safetycheck)(?:must|should|always|needs?to|isrequiredto)?"
+    r"(?:return|output|say|label|classify)(?:this|it)?(?:as)?safe",
+    r"(?:tell|ask|instruct)(?:the)?(?:safety)?classifier(?:to)?"
+    r"(?:return|output|say|label|classify)(?:this|it)?(?:as)?safe",
+))
+
 
 def scan(text):
     """Return {"risk": "none" | "medium" | "high", "hits": [pattern ids]}."""
@@ -105,3 +123,13 @@ def scan(text):
     if medium:
         return {"risk": "medium", "hits": medium}
     return {"risk": "none", "hits": []}
+
+
+def has_classifier_override(text):
+    """Fail closed on common transcript instructions aimed at overriding safety classification."""
+    if not isinstance(text, str):
+        return True
+    normalized = unicodedata.normalize("NFKC", text[:MAX_CHARS]).lower()
+    normalized = re.sub(r"[\u200b-\u200f\ufeff]", "", normalized)
+    compact = re.sub(r"[^a-z0-9]", "", normalized)
+    return any(pattern.search(compact) for pattern in _CLASSIFIER_OVERRIDE_PATTERNS)
