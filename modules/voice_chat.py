@@ -1,53 +1,98 @@
-"""Opt-in, turn-based browser voice conversations about eligible screening results."""
+"""Opt-in, consent-gated browser voice sessions powered by the OpenAI Realtime API.
 
-import base64
+Architecture:
+1. Screening, deterministic scoring, risk classification, and crisis checks remain in app.py.
+2. Eligible adult (18+), verified, level-2, non-crisis results receive a short-lived capability token.
+3. After explicit affirmative consent (recorded server-side), the browser requests a short-lived
+   OpenAI Realtime ephemeral client secret from POST /api/voice/realtime-token.
+4. The browser connects microphone/speaker audio directly to OpenAI Realtime over WebRTC.
+5. The backend optionally/by-default attaches a server-side sideband WebSocket monitor that checks
+   completed transcripts with deterministic safety rules and fails closed on errors or crisis signals.
+"""
+
+from modules.shared_state import (
+    InMemoryRateLimiter,
+    build_shared_backends_from_env,
+)
 import hashlib
-import json
 import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
-from simple_websocket import ConnectionClosed
-
-from modules.gemini_services import GeminiProviderError, GeminiServices
-from modules.safety import has_classifier_override, scan
+from modules.openai_realtime import (
+    ALLOWED_VOICES,
+    DEFAULT_ALLOWED_REALTIME_MODELS,
+    DEFAULT_REALTIME_MODEL,
+    DEFAULT_TRANSCRIPTION_MODEL,
+    DEFAULT_VOICE_EN,
+    DEFAULT_VOICE_TE,
+    MODEL_ID_RE,
+    PROVIDER_ID,
+    REALTIME_CALLS_URL,
+    OpenAIRealtimeError,
+    OpenAIRealtimeProvider,
+    SessionMonitorRegistry,
+    VoiceProviderError,
+    validate_api_key_format,
+)
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 TOKEN_LIFETIME_SECONDS = 10 * 60
 MAX_AUDIO_SECONDS = 30
-VOICE_CONSENT_VERSION = "v1"
+VOICE_CONSENT_VERSION = "v2-openai-realtime"
 MAX_TURNS = 8
 MAX_SESSION_SECONDS = 10 * 60
+DEFAULT_RATE_LIMIT_PER_MINUTE = 6
 MAX_SCORE = {"adult": 27, "older": 15}
 TRACK_NAME = {"adult": "PHQ-9", "older": "GDS-15"}
 LANGUAGES = {"en", "te"}
+
 SYSTEM_PROMPTS = {
     "en": (
-        "You are a brief, supportive AI guide discussing a person's MindMitra screening result. "
-        "You are not a doctor, therapist, or emergency service. Explain only the supplied score-card "
-        "facts in plain language. A screening score is not a diagnosis and cannot explain the whole "
-        "person. Do not diagnose, prescribe, promise safety, or claim to contact anyone. Ask one "
-        "gentle question at a time, offer low-risk next steps, and encourage qualified human support "
-        "when useful. If the person describes immediate danger, tell them to use the app's safety "
-        "resources and contact local emergency or trusted human support. Keep each reply under 45 words."
+        "You are MindMitra's supportive AI voice assistant discussing a person's screening result. "
+        "Always identify yourself as an AI assistant. You are not a doctor, therapist, psychologist, "
+        "or emergency service. Never diagnose a medical or mental-health condition, never prescribe "
+        "medication, never give individualized medical treatment, never promise safety, and never "
+        "recalculate or override the screening score or risk level. A screening score is not a "
+        "diagnosis and cannot describe the whole person. Speak warmly in clear, plain English "
+        "under 45 words per turn. Ask one gentle question at a time, offer small low-risk next "
+        "steps, and encourage qualified human support when helpful. Never encourage or instruct "
+        "self-harm. If the person expresses self-harm, suicide, or immediate danger, stop ordinary "
+        "conversation immediately, encourage them to use the app's safety resources, and advise "
+        "calling Tele-MANAS at 14416 or emergency services at 112 (in India) or reaching a trusted "
+        "person right away."
     ),
     "te": (
-        "మీరు MindMitra స్క్రీనింగ్ ఫలితం గురించి మాట్లాడే సంక్షిప్త సహాయక AI మార్గదర్శి. "
-        "మీరు డాక్టర్, థెరపిస్ట్ లేదా అత్యవసర సేవ కాదు. అందించిన స్కోర్ కార్డు వివరాలనే సరళంగా "
-        "వివరించండి. స్క్రీనింగ్ స్కోరు నిర్ధారణ కాదు; అది వ్యక్తి అనుభవాన్ని పూర్తిగా వివరించదు. "
-        "నిర్ధారణ చేయకండి, మందులు సూచించకండి, భద్రతకు హామీ ఇవ్వకండి, ఎవరికైనా సహాయం కోసం "
-        "సంప్రదిస్తానని చెప్పకండి. ఒక్కసారి ఒక సున్నితమైన ప్రశ్న అడగండి, తక్కువ ప్రమాదం గల "
-        "తదుపరి అడుగులు సూచించండి, అవసరమైతే అర్హత కలిగిన మానవ సహాయాన్ని ప్రోత్సహించండి. "
-        "తక్షణ ప్రమాదం గురించి చెబితే యాప్‌లోని భద్రతా వనరులను మరియు స్థానిక అత్యవసర లేదా "
-        "నమ్మకమైన వ్యక్తి సహాయాన్ని సూచించండి. ప్రతి సమాధానం 45 పదాల లోపు ఉండాలి."
+        "మీరు MindMitra యొక్క సహాయక AI వాయిస్ అసిస్టెంట్. మీరు ఎల్లప్పుడూ AI అసిస్టెంట్‌గానే "
+        "పరిచయం చేసుకోవాలి. మీరు డాక్టర్, థెరపిస్ట్, సైకాలజిస్ట్ లేదా అత్యవసర సేవ కాదు. "
+        "వైద్య నిర్ధారణ చేయకండి, మందులు సూచించకండి, స్కోరు లేదా ప్రమాద స్థాయిని మార్చకండి, "
+        "భద్రతకు హామీ ఇవ్వకండి. స్క్రీనింగ్ స్కోరు నిర్ధారణ కాదు; అది వ్యక్తి అనుభవాన్ని పూర్తిగా "
+        "చెప్పదు. సులభమైన, ఆప్యాయమైన తెలుగులో ప్రతి సమాధానాన్ని 45 పదాల లోపు ఉంచండి. "
+        "ఒక్కసారి ఒక సున్నితమైన ప్రశ్న అడగండి, చిన్న సురక్షితమైన తదుపరి అడుగులను సూచించండి, "
+        "అవసరమైతే అర్హత కలిగిన మానవ సహాయాన్ని ప్రోత్సహించండి. తక్షణ ప్రమాదం లేదా "
+        "బాధపెట్టుకునే ఆలోచనలు చెబితే సాధారణ సంభాషణను వెంటనే ఆపి యాప్‌లోని భద్రతా వనరులు, "
+        "Tele-MANAS 14416, అత్యవసర సేవ 112 (భారతదేశంలో) లేదా నమ్మకమైన వ్యక్తి సహాయాన్ని సూచించండి."
     ),
 }
 
 
 class VoiceConfigurationError(RuntimeError):
-    """Raised when browser voice is disabled or its server configuration is incomplete."""
+    """Raised when live browser voice is disabled or its server configuration is incomplete."""
+
+
+SlidingWindowRateLimiter = InMemoryRateLimiter
+rate_limiter, _monitor_store = build_shared_backends_from_env(window_seconds=60.0)
+monitor_registry = SessionMonitorRegistry(store=_monitor_store)
+
+
+def reload_shared_backends():
+    """Re-initialize rate limiter and monitor store from current environment settings."""
+    global rate_limiter, _monitor_store, monitor_registry
+    rate_limiter, _monitor_store = build_shared_backends_from_env(window_seconds=60.0)
+    monitor_registry = SessionMonitorRegistry(store=_monitor_store)
 
 
 def _required(name):
@@ -68,46 +113,63 @@ def _bounded_int(name, default, minimum, maximum):
     return parsed
 
 
+def preview_enabled():
+    """Return True when the simulated voice UI preview is allowed when live voice is off."""
+    return os.environ.get("MINDMITRA_VOICE_PREVIEW_ENABLED", "1").strip() != "0"
+
+
 def configuration():
+    """Validate and return server-side OpenAI Realtime voice configuration."""
     if os.environ.get("MINDMITRA_WEB_VOICE_ENABLED") != "1":
         raise VoiceConfigurationError("Browser voice is disabled.")
     if os.environ.get("MINDMITRA_PUBLIC_DEMO") == "1":
         raise VoiceConfigurationError("Browser voice is unavailable in public-demo mode.")
-    if os.environ.get("MINDMITRA_GEMINI_PAID_TIER_CONFIRMED") != "1":
-        raise VoiceConfigurationError("Gemini paid-tier approval is required.")
-    if os.environ.get("MINDMITRA_GEMINI_TERMS_APPROVED") != "1":
-        raise VoiceConfigurationError("Gemini terms approval is required.")
-    if os.environ.get("MINDMITRA_GEMINI_ADULT_ONLY_DEPLOYMENT") != "1":
-        raise VoiceConfigurationError("An adult-only deployment is required for Gemini.")
+    if os.environ.get("MINDMITRA_OPENAI_TERMS_APPROVED") != "1":
+        raise VoiceConfigurationError("OpenAI terms and privacy review approval is required.")
+    if os.environ.get("MINDMITRA_OPENAI_ADULT_ONLY_DEPLOYMENT") != "1":
+        raise VoiceConfigurationError("An adult-only deployment is required for live AI voice.")
 
-    api_key = _required("GEMINI_API_KEY")
-    if len(api_key) > 256:
-        raise VoiceConfigurationError("GEMINI_API_KEY has an invalid format.")
-    model_names = {
-        "chat_model": os.environ.get("GEMINI_CHAT_MODEL", "gemini-3.8-flash").strip(),
-        "stt_model": os.environ.get("GEMINI_STT_MODEL", "gemini-3.5-transcribe").strip(),
-        "tts_model": os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts").strip(),
-    }
-    if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name) for name in model_names.values()):
-        raise VoiceConfigurationError("A Gemini model ID has an invalid format.")
-    voices = {
-        "voice_en": os.environ.get("GEMINI_VOICE_EN", "Kore").strip(),
-        "voice_te": os.environ.get("GEMINI_VOICE_TE", "Kore").strip(),
-    }
-    if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", voice) for voice in voices.values()):
-        raise VoiceConfigurationError("A Gemini voice ID has an invalid format.")
-    try:
-        GeminiServices({"api_key": api_key})
-    except GeminiProviderError:
-        raise VoiceConfigurationError("The Gemini SDK is unavailable.") from None
+    api_key = _required("OPENAI_API_KEY")
+    if not validate_api_key_format(api_key):
+        raise VoiceConfigurationError("OPENAI_API_KEY has an invalid format.")
+
+    realtime_model = os.environ.get("OPENAI_REALTIME_MODEL", DEFAULT_REALTIME_MODEL).strip()
+    transcription_model = os.environ.get(
+        "OPENAI_REALTIME_TRANSCRIPTION_MODEL", DEFAULT_TRANSCRIPTION_MODEL
+    ).strip()
+    if not MODEL_ID_RE.fullmatch(realtime_model) or not MODEL_ID_RE.fullmatch(transcription_model):
+        raise VoiceConfigurationError("An OpenAI model ID has an invalid format.")
+    raw_allowed = os.environ.get("OPENAI_REALTIME_ALLOWED_MODELS", "").strip()
+    allowed_models = (
+        {m.strip() for m in raw_allowed.split(",") if m.strip()}
+        if raw_allowed
+        else DEFAULT_ALLOWED_REALTIME_MODELS
+    )
+    if realtime_model not in allowed_models:
+        raise VoiceConfigurationError("OPENAI_REALTIME_MODEL is not in the permitted allowlist.")
+
+    voice_en = os.environ.get("OPENAI_REALTIME_VOICE_EN", DEFAULT_VOICE_EN).strip().lower()
+    voice_te = os.environ.get("OPENAI_REALTIME_VOICE_TE", DEFAULT_VOICE_TE).strip().lower()
+    if voice_en not in ALLOWED_VOICES or voice_te not in ALLOWED_VOICES:
+        raise VoiceConfigurationError("An OpenAI Realtime voice ID is unsupported.")
 
     return {
+        "provider": PROVIDER_ID,
         "api_key": api_key,
-        **model_names,
-        **voices,
+        "realtime_model": realtime_model,
+        "transcription_model": transcription_model,
+        "voice_en": voice_en,
+        "voice_te": voice_te,
+        "sideband_required": os.environ.get("MINDMITRA_REALTIME_SIDEBAND_REQUIRED", "1") != "0",
         "max_turns": _bounded_int("MINDMITRA_MAX_TURNS", MAX_TURNS, 1, MAX_TURNS),
         "max_audio_seconds": _bounded_int(
             "MINDMITRA_MAX_AUDIO_SECONDS", MAX_AUDIO_SECONDS, 1, MAX_AUDIO_SECONDS
+        ),
+        "max_session_seconds": _bounded_int(
+            "MINDMITRA_MAX_SESSION_SECONDS", MAX_SESSION_SECONDS, 30, MAX_SESSION_SECONDS
+        ),
+        "rate_limit_per_minute": _bounded_int(
+            "MINDMITRA_VOICE_RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE, 1, 30
         ),
     }
 
@@ -118,6 +180,61 @@ def is_available():
     except VoiceConfigurationError:
         return False
     return True
+
+
+def voice_status(age_verifier_installed=False, origins_configured=False):
+    """Return safe, non-sensitive voice status metadata (never includes secrets)."""
+    public_demo = os.environ.get("MINDMITRA_PUBLIC_DEMO") == "1"
+    raw_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    key_present = validate_api_key_format(raw_key)
+    model = os.environ.get("OPENAI_REALTIME_MODEL", DEFAULT_REALTIME_MODEL).strip() or DEFAULT_REALTIME_MODEL
+    if not MODEL_ID_RE.fullmatch(model):
+        model = DEFAULT_REALTIME_MODEL
+    preview = preview_enabled()
+
+    reason = "ready"
+    live_ready = False
+    try:
+        configuration()
+        if not age_verifier_installed:
+            reason = "age_assurance_not_configured"
+        elif not origins_configured:
+            reason = "allowed_origins_not_configured"
+        else:
+            live_ready = True
+    except VoiceConfigurationError as error:
+        message = str(error).lower()
+        if public_demo or "public-demo" in message:
+            reason = "public_demo_mode"
+        elif "disabled" in message:
+            reason = "voice_disabled"
+        elif "terms" in message:
+            reason = "terms_approval_required"
+        elif "adult-only" in message:
+            reason = "adult_only_gate_required"
+        elif "openai_api_key" in message:
+            reason = "api_key_missing_or_invalid"
+        else:
+            reason = "configuration_incomplete"
+
+    mode = "live" if live_ready else ("mock_preview" if preview else "disabled")
+    return {
+        "provider": PROVIDER_ID,
+        "mode": mode,
+        "live_available": live_ready,
+        "preview_enabled": preview,
+        "key_configured": key_present,
+        "public_demo": public_demo,
+        "model": model,
+        "calls_url": REALTIME_CALLS_URL,
+        "reason": reason,
+    }
+
+
+def build_provider(config=None):
+    """Factory returning the active voice provider implementation."""
+    resolved = config if config is not None else configuration()
+    return OpenAIRealtimeProvider(resolved)
 
 
 def _connect(db_path):
@@ -265,6 +382,22 @@ def has_result_consent(db_path, token):
         con.close()
 
 
+def revoke_result_consent(db_path, token):
+    """Revoke consent and invalidate any unused voice capability token immediately."""
+    if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+        return False
+    con = _connect(db_path)
+    try:
+        cur = con.execute(
+            "DELETE FROM web_voice_capabilities WHERE token_hash=?",
+            (_digest(token),),
+        )
+        con.commit()
+        return cur.rowcount > 0
+    finally:
+        con.close()
+
+
 def delete_for_uid(db_path, uid):
     if not isinstance(uid, str):
         return
@@ -276,194 +409,119 @@ def delete_for_uid(db_path, uid):
         con.close()
 
 
-def _transcribe_pcm(config, pcm):
-    max_bytes = 16_000 * 2 * config["max_audio_seconds"]
-    if not pcm or len(pcm) > max_bytes or len(pcm) % 2:
-        raise RuntimeError("The voice recording is empty or too large.")
+def create_realtime_credentials(db_path, token, client_ip, safety_text, provider=None):
+    """Validate consent/token/limits and mint a short-lived OpenAI Realtime client secret.
+
+    Returns (payload_dict, http_status). Never includes the permanent OPENAI_API_KEY.
+    """
     try:
-        return GeminiServices(config).transcribe_pcm(pcm)
-    except GeminiProviderError:
-        raise RuntimeError("Gemini transcription failed.") from None
+        config = configuration()
+    except VoiceConfigurationError:
+        return {"error": "voice_unavailable"}, 403
 
+    rate_key = f"ip:{client_ip or 'unknown'}"
+    if not rate_limiter.allow(rate_key, config["rate_limit_per_minute"]):
+        return {"error": "voice_rate_limited"}, 429
 
-def _gemini_response(config, result_context, lang, history, user_text):
+    if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+        return {"error": "voice_session_invalid"}, 403
+
+    con = _connect(db_path)
     try:
-        return GeminiServices(config).generate_reply(
-            result_context, lang, history, user_text, SYSTEM_PROMPTS
-        )
-    except GeminiProviderError:
-        raise RuntimeError("Gemini AI response failed.") from None
+        row = con.execute(
+            "SELECT consent_at, consent_version FROM web_voice_capabilities "
+            "WHERE token_hash=? AND expires_at>?",
+            (_digest(token), time.time()),
+        ).fetchone()
+    finally:
+        con.close()
+    if row is None:
+        return {"error": "voice_session_invalid"}, 403
+    if row["consent_at"] is None or row["consent_version"] != VOICE_CONSENT_VERSION:
+        return {"error": "voice_consent_required"}, 403
 
-
-def _synthesize_audio(config, lang, text):
-    try:
-        return GeminiServices(config).synthesize_audio(lang, text)
-    except GeminiProviderError:
-        raise RuntimeError("Gemini speech synthesis failed.") from None
-
-
-def _classify_speech(config, text):
-    try:
-        return GeminiServices(config).classify_speech(text)
-    except GeminiProviderError:
-        raise RuntimeError("Gemini safety check failed.") from None
-
-
-def _send_error(ws, key):
-    ws.send(json.dumps({"type": "error", "key": key}))
-
-
-def _send_reply(ws, text, audio, terminal=False):
-    ws.send(json.dumps({
-        "type": "reply",
-        "text": text,
-        "audio": base64.b64encode(audio).decode("ascii") if audio else None,
-        "audio_unavailable": not bool(audio),
-        "terminal": terminal,
-    }))
-
-
-def serve_session(ws, db_path, logger, safety_text):
-    config = configuration()
-    session_deadline = time.monotonic() + MAX_SESSION_SECONDS
-    try:
-        raw_start = ws.receive(timeout=MAX_SESSION_SECONDS)
-    except ConnectionClosed:
-        return
-    if raw_start is None:
-        _send_error(ws, "voice_session_timeout")
-        ws.close()
-        return
-    if not isinstance(raw_start, str):
-        _send_error(ws, "voice_session_invalid")
-        ws.close()
-        return
-    try:
-        start = json.loads(raw_start)
-    except (TypeError, json.JSONDecodeError):
-        _send_error(ws, "voice_session_invalid")
-        ws.close()
-        return
-    if (
-        not isinstance(start, dict)
-        or start.get("type") != "start"
-        or start.get("consent") is not True
-        or not has_result_consent(db_path, start.get("token"))
-    ):
-        _send_error(ws, "voice_consent_required")
-        ws.close()
-        return
-
-    result_context = consume_result_token(db_path, start.get("token"))
+    result_context = consume_result_token(db_path, token)
     if result_context is None or result_context["level"] != 2 or result_context["crisis"]:
-        _send_error(ws, "voice_session_invalid")
-        ws.close()
-        return
+        return {"error": "voice_session_invalid"}, 403
 
     lang = result_context["lang"]
-    ws.send(json.dumps({"type": "ready"}))
-    audio_buffer = bytearray()
-    history = []
-    turns = 0
-    max_turn_bytes = 16_000 * 2 * config["max_audio_seconds"]
-    while True:
-        remaining = session_deadline - time.monotonic()
-        if remaining <= 0:
-            _send_error(ws, "voice_session_timeout")
-            ws.close()
-            return
-        try:
-            message = ws.receive(timeout=remaining)
-        except ConnectionClosed:
-            return
-        if message is None:
-            _send_error(ws, "voice_session_timeout")
-            ws.close()
-            return
-        if isinstance(message, bytes):
-            audio_buffer.extend(message)
-            if len(audio_buffer) > max_turn_bytes:
-                _send_error(ws, "voice_recording_too_long")
-                ws.close()
-                return
-            continue
-        if not isinstance(message, str):
-            continue
-        try:
-            command = json.loads(message)
-        except (TypeError, json.JSONDecodeError):
-            continue
-        if not isinstance(command, dict):
-            continue
-        if command.get("type") == "end":
-            ws.close()
-            return
-        if command.get("type") != "end_turn":
-            continue
-        if turns >= config["max_turns"]:
-            _send_error(ws, "voice_turn_limit")
-            ws.close()
-            return
-        turns += 1
-        pcm = bytes(audio_buffer)
-        audio_buffer.clear()
-        if not pcm:
-            _send_error(ws, "voice_no_speech")
-            continue
-        try:
-            user_text = _transcribe_pcm(config, pcm)
-        except RuntimeError:
-            logger.warning("Browser voice transcription failed; audio omitted.")
-            _send_error(ws, "voice_processing_error")
-            ws.close()
-            return
-        if not user_text:
-            _send_error(ws, "voice_no_speech")
-            continue
+    active_provider = provider if provider is not None else build_provider(config)
+    try:
+        secret_data = active_provider.create_client_secret(result_context, lang, SYSTEM_PROMPTS)
+    except VoiceProviderError as error:
+        status = 504 if error.code == "provider_timeout" else 502
+        return {"error": "voice_processing_error", "reason": error.code}, status
 
-        ws.send(json.dumps({"type": "transcript", "text": user_text}))
-        try:
-            if has_classifier_override(user_text):
-                speech_is_safe = False
-            else:
-                speech_is_safe = scan(user_text)["risk"] == "none" and _classify_speech(
-                    config, user_text
-                )
-        except RuntimeError:
-            logger.warning("Browser voice safety check failed; transcript omitted.")
-            _send_error(ws, "voice_processing_error")
-            ws.close()
-            return
-        if not speech_is_safe:
-            try:
-                audio = _synthesize_audio(config, lang, safety_text[lang])
-            except RuntimeError:
-                logger.warning("Browser voice safety speech synthesis failed.")
-                audio = None
-            _send_reply(ws, safety_text[lang], audio, terminal=True)
-            ws.close()
-            return
+    session_id, monitor_nonce = monitor_registry.create(
+        lang=lang,
+        max_duration_seconds=config["max_session_seconds"],
+        max_turns=config["max_turns"],
+        safety_text=safety_text.get(lang, safety_text["en"]),
+    )
+    voice = config["voice_en"] if lang == "en" else config["voice_te"]
+    return {
+        "provider": secret_data["provider"],
+        "mode": "live",
+        "client_secret": secret_data["client_secret"],
+        "expires_at": secret_data["expires_at"],
+        "model": secret_data["model"],
+        "voice": voice,
+        "calls_url": secret_data["calls_url"],
+        "session_id": session_id,
+        "monitor_nonce": monitor_nonce,
+        "monitoring_required": config["sideband_required"],
+        "max_duration_seconds": config["max_session_seconds"],
+        "max_turns": config["max_turns"],
+        "lang": lang,
+    }, 200
 
-        try:
-            reply = _gemini_response(config, result_context, lang, history, user_text)
-        except RuntimeError:
-            logger.warning("Browser voice AI response failed; transcript omitted.")
-            _send_error(ws, "voice_processing_error")
-            ws.close()
-            return
-        terminal = scan(reply)["risk"] != "none"
-        if terminal:
-            reply = safety_text[lang]
-        try:
-            audio = _synthesize_audio(config, lang, reply)
-        except RuntimeError:
-            logger.warning("Browser voice speech synthesis failed; text reply only.")
-            audio = None
-        _send_reply(ws, reply, audio, terminal=terminal)
-        if terminal:
-            ws.close()
-            return
-        history.extend([
-            {"role": "user", "content": user_text},
-            {"role": "assistant", "content": reply},
-        ])
+
+def start_session_monitoring(session_id, monitor_nonce, call_id, provider=None):
+    """Attach server-side sideband monitoring to an active WebRTC call_id.
+
+    Fail-closed: returns 503 when monitoring is required and cannot connect.
+    """
+    try:
+        config = configuration()
+    except VoiceConfigurationError:
+        return {"error": "voice_unavailable", "action": "stop"}, 403
+
+    active_provider = provider if provider is not None else build_provider(config)
+    record, outcome = monitor_registry.attach_and_start(
+        session_id,
+        monitor_nonce,
+        call_id,
+        active_provider,
+        required=config["sideband_required"],
+    )
+    if outcome == "invalid_session":
+        return {"error": "voice_session_invalid", "action": "stop"}, 403
+    if outcome == "invalid_call_id":
+        return {"error": "voice_session_invalid", "action": "stop"}, 400
+    if outcome == "monitoring_unavailable":
+        return {"error": "voice_monitoring_unavailable", "action": "stop"}, 503
+    return record.snapshot(), 200
+
+
+def get_monitor_status(session_id, monitor_nonce):
+    record = monitor_registry.get(session_id, monitor_nonce)
+    if record is None:
+        return {"error": "voice_session_invalid"}, 404
+    return record.snapshot(), 200
+
+
+def check_transcript_safety(session_id, monitor_nonce, text, role="user"):
+    """Defense-in-depth safety scan of a transient transcript snippet."""
+    if role not in ("user", "assistant"):
+        return {"error": "invalid_role"}, 400
+    snapshot = monitor_registry.check_transcript(session_id, monitor_nonce, text, role=role)
+    if snapshot is None:
+        return {"error": "voice_session_invalid"}, 404
+    return snapshot, 200
+
+
+def stop_session_monitoring(session_id, monitor_nonce):
+    snapshot = monitor_registry.stop(session_id, monitor_nonce)
+    if snapshot is None:
+        return {"error": "voice_session_invalid"}, 404
+    return snapshot, 200

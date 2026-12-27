@@ -5,9 +5,11 @@ All user-facing text lives in data/en.json and data/te.json (one file per langua
 import json, os, sqlite3, time
 from urllib.parse import urlsplit
 from dotenv import load_dotenv
-from flask import Flask, request, jsonify, Response
-from flask_sock import Sock
+from flask import Flask, request, jsonify
 
+from modules import age_assurance
+from modules import auth
+from modules import observability
 from modules import reminders
 from modules import voice_chat
 from modules.safety import scan
@@ -15,9 +17,61 @@ from modules.safety import scan
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE, ".env"))
 app = Flask(__name__, static_folder="static", static_url_path="")
+observability.configure_structured_logging(app.logger)
+voice_chat.reload_shared_backends()
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
-voice_sock = Sock(app)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.environ.get("MINDMITRA_ENV", "").strip().lower() == "production"
+    or os.environ.get("MINDMITRA_FORCE_HTTPS") == "1"
+)
+_env_age_verifier = age_assurance.build_age_assurance_verifier_from_env()
+if _env_age_verifier is not None:
+    app.extensions["mindmitra_age_assurance_verifier"] = _env_age_verifier
 DB = os.environ.get("MINDMITRA_DB", os.path.join(BASE, "screening.db"))
+
+
+@app.after_request
+def _security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), geolocation=(), payment=(), microphone=(self)",
+    )
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self' https://api.openai.com; media-src 'self' blob: mediastream:; "
+        "img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+    )
+    if request.is_secure or os.environ.get("MINDMITRA_FORCE_HTTPS") == "1":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    if request.path.startswith("/api/voice") or request.path == "/api/assess":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def validate_production_config():
+    """Return a list of production configuration warnings/errors without exposing secrets."""
+    issues = []
+    if app.debug:
+        issues.append("Flask debug mode must be disabled in production.")
+    if os.environ.get("MINDMITRA_WEB_VOICE_ENABLED") == "1":
+        origins = [o.strip() for o in os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+        if not origins:
+            issues.append("MINDMITRA_ALLOWED_ORIGINS must be set when voice is enabled.")
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+                issues.append("Non-localhost MINDMITRA_ALLOWED_ORIGINS entries must use https://.")
+        if not callable(app.extensions.get("mindmitra_age_assurance_verifier")):
+            issues.append("No server-side age-assurance verifier is configured.")
+    return issues
 
 # ---------- language files ----------
 LANGUAGES = ("en", "te")
@@ -115,8 +169,14 @@ def base_level(inst, score):
 
 
 def risk_points(c):
+    if not isinstance(c, dict):
+        return 0
+    try:
+        weeks = int(c.get("weeks", 0))
+    except (TypeError, ValueError):
+        weeks = 0
     return sum([
-        c.get("weeks", 0) >= 4,
+        weeks >= 4,
         c.get("sleep") == "poor",
         c.get("support") == "none",
         c.get("substance") == "yes",
@@ -211,18 +271,22 @@ def get_ui():
             ui["consent_p2"] = (
                 "This public preview is not private. Use fictional test answers only; do not enter real health or personal details."
             )
+    status = voice_chat.voice_status(
+        age_verifier_installed=callable(app.extensions.get("mindmitra_age_assurance_verifier")),
+        origins_configured=bool(os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").strip()),
+    )
     return jsonify(
         lang=lang,
         ui=ui,
         context=L["context"],
         crisis=L["crisis"],
         public_demo_notice=PUBLIC_DEMO_NOTICES[lang] if public_demo else "",
-        voice_enabled=(
-            voice_chat.is_available()
-            and callable(app.extensions.get("mindmitra_age_assurance_verifier"))
-            and bool(os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").strip())
-            and not public_demo
-        ),
+        voice_enabled=(status["live_available"] and not public_demo),
+        voice_preview_available=status["preview_enabled"],
+        voice_mode=("mock_preview" if public_demo and status["preview_enabled"] else status["mode"]),
+        voice_provider=status["provider"],
+        voice_model=status["model"],
+        voice_reason=status["reason"],
     )
 
 
@@ -252,14 +316,113 @@ def get_result_text():
                                 request.args.get("trigger", ""), request.args.get("crisis") == "1"))
 
 
+def _resolve_owner_uid(body_uid):
+    """Bind history/delete/assess to authenticated user when logged in or auth is required.
+
+    Returns (uid, error_response_or_none). Never allows an authenticated user to act on
+    another user's ``uid``.
+    """
+    session_token = request.cookies.get(auth.SESSION_COOKIE_NAME, "")
+    authed_uid = auth.get_session_user(DB, session_token) if session_token else None
+    if authed_uid:
+        return authed_uid, None
+    if auth.auth_required():
+        return None, (jsonify(error="authentication_required"), 401)
+    return str(body_uid or "")[:64], None
+
+
+@app.post("/api/auth/register")
+def auth_register():
+    if not voice_chat.rate_limiter.allow(f"auth:{request.remote_addr or 'unknown'}", 10):
+        return jsonify(error="rate_limited"), 429
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="invalid_input"), 400
+    user_id, err = auth.register_user(DB, d.get("email", ""), d.get("password", ""))
+    if err:
+        code = 409 if err == "account_exists" else 400
+        return jsonify(error=err), code
+    token, expires_at = auth.create_session(DB, user_id)
+    resp = jsonify(ok=True, user_id=user_id, expires_at=int(expires_at))
+    resp.set_cookie(
+        auth.SESSION_COOKIE_NAME,
+        token,
+        httponly=True,
+        samesite="Lax",
+        secure=bool(app.config["SESSION_COOKIE_SECURE"]),
+        max_age=auth.session_ttl_seconds(),
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, 201
+
+
+@app.post("/api/auth/login")
+def auth_login():
+    if not voice_chat.rate_limiter.allow(f"auth:{request.remote_addr or 'unknown'}", 10):
+        return jsonify(error="rate_limited"), 429
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="invalid_input"), 400
+    user_id = auth.authenticate_user(DB, d.get("email", ""), d.get("password", ""))
+    if not user_id:
+        return jsonify(error="invalid_credentials"), 401
+    token, expires_at = auth.create_session(DB, user_id)
+    resp = jsonify(ok=True, user_id=user_id, expires_at=int(expires_at))
+    resp.set_cookie(
+        auth.SESSION_COOKIE_NAME,
+        token,
+        httponly=True,
+        samesite="Lax",
+        secure=bool(app.config["SESSION_COOKIE_SECURE"]),
+        max_age=auth.session_ttl_seconds(),
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/auth/logout")
+def auth_logout():
+    token = request.cookies.get(auth.SESSION_COOKIE_NAME, "")
+    if token:
+        auth.destroy_session(DB, token)
+    resp = jsonify(ok=True)
+    resp.delete_cookie(auth.SESSION_COOKIE_NAME)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/auth/me")
+def auth_me():
+    token = request.cookies.get(auth.SESSION_COOKIE_NAME, "")
+    user_id = auth.get_session_user(DB, token) if token else None
+    if not user_id:
+        return jsonify(authenticated=False), 401
+    resp = jsonify(authenticated=True, user_id=user_id)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/assess")
 def assess():
-    d = request.get_json(force=True)
+    d = request.get_json(force=True, silent=True)
+    if not isinstance(d, dict):
+        return jsonify(error="Invalid input."), 400
     try:
-        age = int(d["age"]); track = track_for(age)
-        ans = [int(a) for a in d["answers"]]
+        raw_age = d["age"]
+        assert not isinstance(raw_age, bool)
+        age = int(raw_age)
+        assert 5 <= age <= 120
+        track = track_for(age)
+        raw_ans = d["answers"]
+        assert isinstance(raw_ans, list) and all(not isinstance(a, bool) for a in raw_ans)
+        ans = [int(a) for a in raw_ans]
         ctx = d.get("context", {})
-        uid = str(d["uid"])[:64]
+        assert isinstance(ctx, dict)
+        uid, auth_err = _resolve_owner_uid(d.get("uid", ""))
+        if auth_err is not None:
+            return auth_err
+        if not uid:
+            raise ValueError("Missing uid")
         if track == "older":
             assert len(ans) == 15 and all(a in (0, 1) for a in ans)
             score = sum(1 for a, k in zip(ans, GDS_KEYED) if a == k)
@@ -320,8 +483,11 @@ def check_text():
 
 @app.post("/api/history")
 def history():
-    """Earlier check-ins of one anonymous user, for the progress chart."""
-    uid = str((request.get_json(force=True, silent=True) or {}).get("uid", ""))[:64]
+    """Earlier check-ins of one user, bound to session when authenticated or auth is required."""
+    raw_uid = (request.get_json(force=True, silent=True) or {}).get("uid", "")
+    uid, auth_err = _resolve_owner_uid(raw_uid)
+    if auth_err is not None:
+        return auth_err
     con = db()
     last = con.execute("SELECT track FROM results WHERE uid=? ORDER BY ts DESC, rowid DESC LIMIT 1", (uid,)).fetchone()
     if not last:
@@ -336,8 +502,11 @@ def history():
 
 @app.post("/api/delete")
 def delete_data():
-    """Let a user erase everything saved under their anonymous ID."""
-    uid = str((request.get_json(force=True, silent=True) or {}).get("uid", ""))[:64]
+    """Let a user erase everything saved under their own ID (enforces session ownership)."""
+    raw_uid = (request.get_json(force=True, silent=True) or {}).get("uid", "")
+    uid, auth_err = _resolve_owner_uid(raw_uid)
+    if auth_err is not None:
+        return auth_err
     con = db()
     n = con.execute("DELETE FROM results WHERE uid=?", (uid,)).rowcount
     con.commit()
@@ -395,6 +564,16 @@ def _voice_origin_allowed():
     return f"{parsed.scheme}://{parsed.netloc}".casefold() in expected_origins
 
 
+@app.get("/api/voice/status")
+def voice_service_status():
+    """Return non-sensitive voice engine status without exposing secrets."""
+    status = voice_chat.voice_status(
+        age_verifier_installed=callable(app.extensions.get("mindmitra_age_assurance_verifier")),
+        origins_configured=bool(os.environ.get("MINDMITRA_ALLOWED_ORIGINS", "").strip()),
+    )
+    return jsonify(status)
+
+
 @app.post("/api/voice-consent")
 def record_browser_voice_consent():
     if not voice_chat.is_available():
@@ -411,21 +590,97 @@ def record_browser_voice_consent():
     return jsonify(ok=True)
 
 
-@voice_sock.route("/api/voice-session")
-def browser_voice_session(ws):
-    if not voice_chat.is_available() or not _voice_origin_allowed():
-        ws.close()
-        return
-    try:
-        voice_chat.serve_session(
-            ws,
-            DB,
-            app.logger,
-            {code: tr(code)["crisis"] for code in LANGUAGES},
-        )
-    except voice_chat.VoiceConfigurationError as error:
-        app.logger.warning("Browser voice configuration error: %s", error)
-        ws.close()
+@app.post("/api/voice-consent/revoke")
+def revoke_browser_voice_consent():
+    """Revoke explicit voice consent and immediately invalidate any unused capability token."""
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_session_invalid"), 400
+    revoked = voice_chat.revoke_result_consent(DB, data.get("token"))
+    return jsonify(ok=True, revoked=revoked)
+
+
+@app.post("/api/voice/realtime-token")
+def issue_realtime_client_secret():
+    """Mint a short-lived OpenAI Realtime ephemeral credential for browser WebRTC."""
+    if not voice_chat.is_available():
+        return jsonify(error="voice_unavailable"), 403
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="voice_consent_required"), 400
+    if data.get("consent") is not True:
+        return jsonify(error="voice_consent_required"), 400
+    client_ip = request.remote_addr or "unknown"
+    safety_texts = {code: tr(code)["crisis"] for code in LANGUAGES}
+    payload, status_code = voice_chat.create_realtime_credentials(
+        DB, data.get("token"), client_ip, safety_texts
+    )
+    return jsonify(payload), status_code
+
+
+@app.post("/api/voice/monitor/start")
+def start_realtime_monitoring():
+    """Attach server-side sideband monitoring to an active WebRTC call_id (fail-closed)."""
+    if not voice_chat.is_available():
+        return jsonify(error="voice_unavailable", action="stop"), 403
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin", action="stop"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_session_invalid", action="stop"), 400
+    payload, status_code = voice_chat.start_session_monitoring(
+        data.get("session_id"), data.get("monitor_nonce"), data.get("call_id")
+    )
+    return jsonify(payload), status_code
+
+
+@app.post("/api/voice/monitor/status")
+def realtime_monitoring_status():
+    """Return current safety-monitoring state for an active session (no transcripts)."""
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_session_invalid"), 400
+    payload, status_code = voice_chat.get_monitor_status(
+        data.get("session_id"), data.get("monitor_nonce")
+    )
+    return jsonify(payload), status_code
+
+
+@app.post("/api/voice/monitor/check")
+def realtime_monitoring_check():
+    """Defense-in-depth safety scan of a transient transcript snippet (never stored)."""
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_session_invalid"), 400
+    payload, status_code = voice_chat.check_transcript_safety(
+        data.get("session_id"),
+        data.get("monitor_nonce"),
+        data.get("text", ""),
+        data.get("role", "user"),
+    )
+    return jsonify(payload), status_code
+
+
+@app.post("/api/voice/monitor/stop")
+def stop_realtime_monitoring():
+    """Gracefully terminate server-side monitoring for a voice session."""
+    if not _voice_origin_allowed():
+        return jsonify(error="invalid_origin"), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="voice_session_invalid"), 400
+    payload, status_code = voice_chat.stop_session_monitoring(
+        data.get("session_id"), data.get("monitor_nonce")
+    )
+    return jsonify(payload), status_code
 
 
 @app.get("/")
@@ -445,12 +700,27 @@ def readiness_check():
         con = db()
         con.execute("SELECT 1")
     except sqlite3.Error:
+        observability.emit_alert("db_readiness_failed", severity="error")
         return jsonify(status="not_ready"), 503
     finally:
         if con is not None:
             con.close()
-    return jsonify(status="ready")
+    rl_ok = voice_chat.rate_limiter.ping()
+    mon_ok = voice_chat.monitor_registry._store.ping() if voice_chat.monitor_registry._store else True
+    if not (rl_ok and mon_ok):
+        observability.emit_alert("shared_state_readiness_failed", severity="error")
+        return jsonify(status="not_ready", shared_state="unavailable"), 503
+    return jsonify(
+        status="ready",
+        uptime_seconds=observability.uptime_seconds(),
+        rate_limiter=voice_chat.rate_limiter.backend_name,
+    )
 
 
 if __name__ == "__main__":
-    app.run(debug=False)
+    host = os.environ.get("MINDMITRA_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    try:
+        port = int(os.environ.get("MINDMITRA_PORT", "5000"))
+    except ValueError:
+        port = 5000
+    app.run(host=host, port=port, debug=False)

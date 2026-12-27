@@ -1,223 +1,216 @@
 # MindMitra
 
-An age-adaptive, multilingual (English and Telugu) web app for **depression screening, risk stratification and follow-up support**. Final-year B.Tech project.
+An age-adaptive, bilingual (**English** and **Telugu**) mental-wellness **screening, risk classification, and follow-up support** web app.
 
-> **Important:** MindMitra is a screening and support tool. It does **not** diagnose depression, does not give medical advice, and does not replace a doctor, psychologist or counselor. Its wording, Telugu text and settings have not been clinically validated.
+> **Important:** MindMitra is a screening and support prototype — **not** a medical test or clinical diagnosis. It does **not** replace a doctor, psychologist, counselor, or emergency service.
+>
+> **If you or someone you know is in immediate danger, call `112`. In India, call Tele-MANAS on `14416` (or `1800-89-14416`).**
 
-**If you or someone you know is in danger, call 112. In India you can also call Tele-MANAS on 14416 (or 1800-89-14416).**
+---
 
-## What it does
+## Key Features (Summary)
 
-- **Age-based screening.** Under 13: asks the child to involve a trusted adult. Ages 13 to 59: PHQ-9. Age 60 and over: GDS-15.
-- **Safety first.** A safety question, PHQ-9 item 9, and a rule-based safety monitor that reads an optional note in English, Telugu and Telugu typed in English letters. Any sign of self-harm shows helplines at once.
-- **Risk levels.** The validated score gives the base level. Context answers (duration, sleep, support, and so on) or a reliable rise since the last check-in can raise a mild or moderate level by one step, and nothing ever lowers it.
-- **Plain language, two languages.** English and Telugu on every screen, switchable at any time. All text lives in `data/en.json` and `data/te.json`.
-- **Visual feedback.** A score meter, a "what shaped your result" panel, and a progress chart across check-ins.
-- **In-app guided support.** For elevated non-crisis results, users can choose a small next step and optionally hear a fixed script read aloud by their device. This in-app flow does not listen or place calls and is not a therapist.
-- **Optional AI voice conversation.** Eligible adults can start a consented, turn-based browser conversation about their result. It is disabled by default, uses Google Gemini for speech recognition, replies, and speech synthesis, and is not a phone call or clinical service.
-- **Privacy.** No names, phone numbers or accounts. Results are stored under a random anonymous ID, the optional note is never stored, and users can delete their saved scores.
-- **Reminders.** Opt-in email reminder 14 days later, sent once, with an unsubscribe link. Reminder emails are stored separately and cannot be linked to anyone's scores.
+- **Age-adaptive screening:** Child referral (<13), PHQ-9 (13–59), GDS-15 (60+).
+- **Deterministic scoring & risk rules:** Context risk factors (3+ raise level 1/2 by +1) and reliable longitudinal trends raise risk when warranted — never lower it.
+- **Safety first:** Pre-screen self-harm question, PHQ-9 item 9 flag, and rule-based text safety monitor (English, Telugu script, Tinglish). Optional notes are **never stored or logged**.
+- **English & Telugu:** Complete UI parity with plain-language checks (Flesch-Kincaid grade ≤ 6).
+- **OpenAI Realtime voice assistant (optional, adult 18+, Level 2 non-crisis only):** Direct browser WebRTC with ephemeral server-minted tokens, fail-closed sideband safety monitoring, revocable consent, and a safe **Simulated Preview** mode when live voice is off.
+- **Privacy & optional auth:** Anonymous UUID mode by default, plus optional `scrypt` account authentication & strict ownership isolation (`MINDMITRA_AUTH_REQUIRED=1`).
+- **Opt-in reminders:** Decoupled 14-day email reminders (safe local `outbox/` mode by default; hardened SMTP sender optional).
+- **Production engineering:** Pluggable Redis shared state, encrypted SQLite backups + verified restore, structured redacted JSON logging, alerting webhook, CSP/security headers, Playwright Chromium E2E, and `pip-audit`.
 
-## Quick start (Windows, PowerShell)
+For the full feature-by-feature specification and verification status, see **[`docs/FEATURES_SPECIFICATION.md`](docs/FEATURES_SPECIFICATION.md)**.
 
+---
+
+## How to Start the Project & Services (With Why Each Step Exists)
+
+MindMitra uses a **single Python Flask server** that serves **both** the backend API (`/api/*`) and the frontend web app (`static/index.html` + `static/realtime-voice.js`). You do **not** need a separate Node/React frontend dev server.
+
+### Step 1 — Clone the repository and open the folder
 ```powershell
 git clone https://github.com/KallamGopika123/mindmitra.git
 cd mindmitra
-python -m venv venv
-.\venv\Scripts\Activate.ps1
+```
+**Why:** Downloads the project code and puts your terminal in the project root so relative paths like `.env`, `data/`, `static/`, and `screening.db` resolve properly.
+
+### Step 2 — Create and activate a Python virtual environment
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+*(On macOS/Linux: `source .venv/bin/activate`)*  
+**Why:** Isolates MindMitra's Python packages from your system Python so versions never clash with other projects on your computer.
+
+### Step 3 — Install Python dependencies
+```powershell
 pip install -r requirements.txt
+```
+**Why:** Installs Flask (web server), `python-dotenv` (reads `.env`), `httpx` (calls OpenAI Realtime API server-side), `cryptography` (encrypts SQLite backups), `pytest` (runs automated tests), and other required libraries.
+
+### Step 4 — Create your local `.env` configuration file
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+**Why:** `.env` stores local settings and secrets (like `OPENAI_API_KEY`) safely outside Git. `.env.example` contains only safe placeholders. All voice approval gates start at `0` so **no paid OpenAI calls or real emails happen by accident**.
+
+### Step 5 — Start the main MindMitra server (required)
+```powershell
 python app.py
 ```
+Open **`http://127.0.0.1:5000`** in your browser (or inside Antigravity IDE via `Ctrl+Shift+P` → **Simple Browser: Show** → `http://127.0.0.1:5000`).  
+**Why:** Starts the Flask server that serves the web UI, runs the screening/scoring engine, handles safety checks, manages SQLite storage, and mints temporary voice tokens when live voice is enabled.
 
-Open http://127.0.0.1:5000
+### Step 6 — Verify the server is healthy (optional quick check)
+Open these URLs in your browser or curl:
+- `http://127.0.0.1:5000/healthz` → `{"status": "ok"}`
+- `http://127.0.0.1:5000/readyz` → `{"status": "ready", "rate_limiter": "memory", "uptime_seconds": ...}`
+- `http://127.0.0.1:5000/api/voice/status` → safe non-secret voice mode/config status
 
-On Mac or Linux, activate with `source venv/bin/activate`.
+**Why:** Confirms the server is alive (`/healthz`), can open SQLite and shared state (`/readyz`), and reports whether voice is in `mock_preview` or `live` mode without ever revealing any API key.
 
-## Run the tests
+---
+
+### Optional Supporting Services (Start Only When Needed)
+
+#### A. Reminder email worker (`send_reminders.py`)
+```powershell
+python send_reminders.py                    # send reminders due today (safe console/outbox mode)
+python send_reminders.py --pretend-days 14  # simulate 14 days later for local testing
+```
+**Why:** MindMitra sends due 14-day check-in reminders as a separate scheduled job instead of blocking user web requests. In default `console` mode it writes text files to `outbox/` so no real email leaves your machine. Set `MINDMITRA_MAIL_MODE=smtp` plus `SMTP_*` variables only when you want real emails sent.
+
+#### B. Encrypted SQLite backup job (`scripts/backup_db.py`)
+```powershell
+python scripts/backup_db.py --generate-key                                # create a Fernet key once
+python scripts/backup_db.py --db screening.db --encrypt --keep-days 14    # back up + verify + prune
+python scripts/backup_db.py --restore backups\<file>.db.enc --target screening.db
+python scripts/backup_db.py --schedule-help                               # Task Scheduler & cron commands
+```
+**Why:** Uses SQLite's online `.backup()` API so backups are safe even while Flask is running, encrypts copies with Fernet (`MINDMITRA_BACKUP_KEY`), checks integrity (`PRAGMA integrity_check`), and never deletes the last valid backup.
+
+#### C. Redis shared state (multi-worker production only)
+Set these in `.env` or your production environment:
+```env
+MINDMITRA_REDIS_URL=redis://localhost:6379/0
+MINDMITRA_REQUIRE_REDIS=1
+```
+**Why:** In single-process local development, in-memory rate limiting and monitor state work automatically with **zero Redis required**. When running multiple Gunicorn workers in production, Redis shares rate limits and sideband safety-monitor state across all workers — and fails closed if Redis goes down.
+
+#### D. Enabling Live OpenAI Realtime Voice (explicit authorization only)
+Live voice is **off by default** and shows **Simulated Preview** on eligible **adult (18+), Level 2 (Moderate), non-crisis** result cards.  
+To turn on live voice in an approved adult-only deployment, **all** of these server-side variables must be set:
+```env
+OPENAI_API_KEY=sk-...                              # server-side only; never put in frontend
+MINDMITRA_WEB_VOICE_ENABLED=1
+MINDMITRA_OPENAI_TERMS_APPROVED=1                  # after policy/privacy/legal sign-off
+MINDMITRA_OPENAI_ADULT_ONLY_DEPLOYMENT=1           # adult-only (18+) hosting confirmed
+MINDMITRA_REALTIME_SIDEBAND_REQUIRED=1             # fail closed if safety monitor disconnects
+MINDMITRA_ALLOWED_ORIGINS=https://your-domain.com  # exact canonical origin(s)
+MINDMITRA_AGE_ASSURANCE_PROVIDER=signed_assertion  # real upstream gateway verifier
+MINDMITRA_AGE_ASSURANCE_SECRET=<32+-char-secret>
+```
+**Why:** MindMitra is a non-clinical wellness tool with teen flows. These gates ensure no billable API call runs by mistake, minors never get live AI voice without verified safeguards, and every live session has fail-closed server-side crisis monitoring.
+
+*(Tip: When testing the UI, the AI voice card only appears for **age 18+**, **Level 2 / Moderate**, **non-crisis** results. If 3+ orange risk factors push Level 2 up to **Level 3**, the voice card is intentionally hidden to direct the user straight to human/emergency help.)*
+
+---
+
+## Running All Tests & Quality Checks
 
 ```powershell
-python -m pytest
+python -m pip check                                # verify no broken package dependencies
+python -m pip_audit --requirement requirements.txt # scan packages for known CVEs
+python -m compileall -q app.py send_reminders.py purge_followups.py modules scripts tests
+node tests/check_frontend_syntax.cjs               # verify JS syntax in HTML + realtime-voice.js
+node tests/test_realtime_frontend.cjs              # run frontend voice-controller unit tests
+python -m pytest -q                                # run full backend test suite
+python tests/e2e_playwright.py                     # run Chromium E2E tests (with app.py running)
 ```
+**Why:** Every command catches a different class of defect — broken dependencies, vulnerable packages, syntax errors, business-logic/safety regressions, and real browser layout/JS/CSP issues.
 
-The [GitHub Actions test workflow](.github/workflows/tests.yml) runs on pushes, pull requests, and manual dispatch. It checks dependency consistency, compiles Python files, validates the English and Telugu JSON files, and runs the pytest suite on Windows and Ubuntu with Python 3.12.
+*(If Playwright Chromium is not yet installed: `python -m playwright install chromium`.)*
 
-## Project structure
+---
 
-```
-app.py                  Flask backend: routes, scoring, risk engine
-send_reminders.py       Daily script that sends due reminder emails
-scripts/
-  gemini_smoke_test.py  Bounded Gemini connectivity check; never prints the key
-requirements.txt        Python packages
-data/
-  en.json, te.json      All user-facing text, one file per language
-modules/
-  safety.py             Safety monitor (English, Telugu, Tinglish)
-  reminders.py          Opt-in email reminders
-  voice_chat.py         Gated Gemini-backed browser voice session
-  followup_retention.py Cleanup for records from the retired phone pilot
-static/
-  index.html            The single-page web app
-  voice-pcm.js          Microphone PCM capture worklet
-purge_followups.py      Expiry cleanup for legacy phone-pilot records
-tests/                  Automated tests and inline JavaScript syntax check
-```
+## Production Deployment
 
-## In-browser AI voice conversation (optional, disabled by default)
+Use HTTPS behind a reverse proxy and run with Gunicorn instead of `python app.py` (which uses Flask's development server):
 
-Users whose adulthood is verified by a trusted server-side age-assurance integration can optionally start a turn-by-turn voice conversation from the result card. It runs inside the web app; it does not place or simulate a telephone call. It is not started automatically from a score. The initial gate is age 18+, level 2, and non-crisis. Users must consent before their score summary or microphone audio is processed.
-
-The browser streams microphone PCM over a same-origin WebSocket. Gemini 3.5 Transcribe recognizes each turn, Gemini 3.8 Flash generates short, bounded responses, and Gemini 3.8 Flash-Lite TTS speaks replies. A recording is capped at 30 seconds, a session at eight turns and ten minutes. After consent, Gemini receives the live audio, a minimal result summary, and current/recent in-session transcript turns. The model does not receive questionnaire answers, the optional note, browser ID, context, or saved history. MindMitra does not persist audio, transcripts, or replies; temporary Gemini audio uploads are deleted after transcription and text/audio interactions request `store=false`. Provider-side security processing and account terms still apply.
-
-This feature is a private prototype, not clinical or crisis care. It is disabled unless `MINDMITRA_WEB_VOICE_ENABLED=1`, a Gemini paid tier and terms are approved, the deployment is adult-only, a trusted age-assurance integration is installed, and server settings validate. The app does not currently include an age-assurance provider or authentication; submitted age is self-reported and is not verification. The server fails closed and issues no voice capability unless trusted server code installs the `mindmitra_age_assurance_verifier` Flask extension. Do not treat the deployment environment flag as age verification. Consent is timestamped and versioned server-side after the user acts on the consent UI, but the app has no authenticated identity to prove who consented or that a human saw the disclosure. Set `MINDMITRA_ALLOWED_ORIGINS` to exact canonical app origins; voice authorization rejects unlisted origins rather than trusting the HTTP `Host`. Google's current Gemini API terms restrict use to professional/business purposes, prohibit consumer use and clinical/medical advice, and prohibit services likely to be accessed by minors. MindMitra is a consumer mental-health screening app with teen flows. Adult-only hosting addresses only the under-18 restriction; it does not resolve the consumer-use or medical-advice restrictions. Do not enable Gemini for this use unless Google confirms in writing that the exact use is permitted, or the project switches to a provider whose terms permit it. A disclaimer or operator flag alone does not establish compliance. It is unavailable in public-demo mode. HTTPS is required in deployment for microphone access; the same-origin WebSocket requires WSS. Never put provider credentials in browser code.
-
-### Local configuration
-
-Create an ignored `.env` file from the example if needed:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env } else { Write-Output ".env already exists; leaving it unchanged." }
-```
-
-On the trusted server only, set `MINDMITRA_WEB_VOICE_ENABLED=1` and the Gemini settings listed in `.env.example` only after Google confirms the exact consumer mental-health use is allowed, required legal/privacy reviews are complete, and genuine adult verification and authentication are deployed. An adult-only deployment alone is not sufficient. Keep the approval/feature gates at `0` otherwise. No Exotel, Twilio, phone number, OTP, DLT, callback URL, or telecom account is required.
-
-For deployment, use HTTPS, enable WebSockets on the hosting platform, and use a production WSGI server with threads. The local Flask development server is for development only. Provider tests must use synthetic audio after privacy, safety, and language reviews. Automated tests mock Gemini and do not verify account access, billing, speech quality, or Telugu quality.
-
-## Optional browser voice: setup and deployment
-
-The in-browser voice session is disabled by default. For local setup, create an ignored `.env` from the safe template without overwriting an existing file:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env } else { Write-Output ".env already exists; leaving it unchanged." }
-```
-
-Set `MINDMITRA_WEB_VOICE_ENABLED=1`, the Gemini settings, and all required approval gates in `.env` only on a trusted adult-only deployment or in the server's secret manager. Do not put credentials in browser code or source control. The feature remains unavailable if settings are incomplete or `MINDMITRA_PUBLIC_DEMO=1`.
-
-For deployment, use HTTPS, enable WebSockets on the hosting platform, and use a production WSGI server with threads. The local Flask development server is for development only. Provider tests must use synthetic audio after privacy, safety, and language reviews. Automated tests mock Gemini and do not verify account access, billing, speech quality, or Telugu quality.
-
-The former Exotel outbound-call and Twilio/Gemini demo integrations have been removed. No phone number, OTP, DLT registration, callback URL, or telecom account is required for browser voice. `purge_followups.py` is retained temporarily only to expire legacy phone-flow records; keep its scheduled job until that legacy retention period has elapsed. Do not delete the screening database or screening history as part of this migration.
-
-### Azure App Service deployment
-
-Use **Linux App Service** with Python 3.12, deploy the repository root, and set `SCM_DO_BUILD_DURING_DEPLOYMENT=1`. Use protected App Service settings or Key Vault references for the Gemini API key and other server settings. Enable **WebSockets** and **HTTPS Only**. Keep SQLite on persistent storage (`MINDMITRA_DB=/home/screening.db`) and use one app instance until the database is migrated to a shared service.
-
-```text
+```bash
 gunicorn --bind=0.0.0.0:8000 --timeout 600 --workers 2 --threads 8 app:app
 ```
 
-Keep the voice feature disabled until safety, Telugu-language, privacy/security, deployment, provider, intended-use, and under-18 terms reviews are documented. Confirm consent, WSS behavior, microphone controls, paid-tier data handling, provider file deletion, speech quality, logging, and cost in an approved isolated environment using synthetic content. Do not use a public-preview or ngrok tunnel for participant-facing tests.
+Required production settings:
+- `MINDMITRA_ENV=production` and `MINDMITRA_FORCE_HTTPS=1` (enables `Secure` cookies and HSTS)
+- `MINDMITRA_DB=/persistent/screening.db` (persistent volume)
+- `MINDMITRA_REDIS_URL` + `MINDMITRA_REQUIRE_REDIS=1` (shared state across workers)
+- Secrets stored in a secret manager (e.g., Azure Key Vault), never committed `.env` files
+- Scheduled daily `scripts/backup_db.py --encrypt` and `send_reminders.py`
 
-References: [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms), [Gemini audio](https://ai.google.dev/gemini-api/docs/audio), [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation), [Interactions API](https://ai.google.dev/gemini-api/docs/interactions), [Azure Python App Service configuration](https://learn.microsoft.com/en-us/azure/app-service/configure-language-python), [Azure App Service app settings and Key Vault references](https://learn.microsoft.com/en-us/azure/app-service/configure-common?tabs=portal), and [Flask-Sock supported servers](https://flask-sock.readthedocs.io/en/latest/web_servers.html).
+---
 
-## Project documentation
+## Project Structure
 
-Start with the [documentation index](DOCS/00-INDEX.md). Documents are grouped by project lifecycle; each states whether it describes current behavior or a proposal.
-
-Execution and deployment deliverables:
-
-- [Project audit](DOCS/09-project-reports/PROJECT_AUDIT_REPORT.md)
-- [Implementation changelog](DOCS/09-project-reports/IMPLEMENTATION_CHANGELOG.md)
-- [Gemini integration status](DOCS/09-project-reports/GEMINI_INTEGRATION_REPORT.md)
-- [Voice test evidence](DOCS/09-project-reports/VOICE_AI_TEST_REPORT.md)
-- [Security audit](DOCS/09-project-reports/SECURITY_AUDIT_REPORT.md)
-- [Azure deployment preparation](DOCS/09-project-reports/AZURE_DEPLOYMENT_GUIDE.md)
-- [Environment setup](DOCS/09-project-reports/ENVIRONMENT_SETUP_GUIDE.md)
-- [Final readiness classification](DOCS/09-project-reports/FINAL_PROJECT_READINESS_REPORT.md)
-- [Academic demo workflow](DOCS/09-project-reports/ACADEMIC_DEMO_WORKFLOW.md)
-
-## How the risk level is decided
-
-| Step | Rule |
-|---|---|
-| Base level | PHQ-9: 5, 10 and 15 mark mild, moderate and severe. GDS-15: a score of 5 or more is a positive screen |
-| Context | 3 or more risk factors raise a mild or moderate level by one step |
-| Trend | A reliable rise since the last check-in (PHQ-9: 6 points, GDS-15: 4 points) raises it by one step |
-| Safety | A "yes" to the safety question, item 9 above zero, or a crisis phrase in the note shows helplines and sets the level to at least moderate (severe for a "yes") |
-| Never lowered | Context and trend can only raise the level |
-
-## Safety and privacy
-
-- Safety decisions are rule-based so they can be explained and tested.
-- The monitor deliberately leans toward flagging. A missed crisis is worse than an extra helpline.
-- The note typed by a user is scanned and **never stored or logged**.
-- The `reminders` table holds only an email, language, due date and token. The `results` table holds no email.
-- Helplines and settings should be re-verified before any demo or study.
-
-## Reminders
-
-By default the reminder script runs in **test mode** and writes each email as a text file in an `outbox` folder:
-
-```powershell
-python send_reminders.py                    # sends what is due today
-python send_reminders.py --pretend-days 14  # act as if 14 days have passed (for testing)
+```text
+app.py                         Flask backend: API routes, scoring, risk engine, security headers
+send_reminders.py              Scheduled job for due reminder emails
+purge_followups.py             Cleanup job for legacy phone-pilot records
+scripts/
+  backup_db.py                 Online SQLite backup, Fernet encryption, retention, and restore
+modules/
+  safety.py                    Rule-based crisis & prompt-override scanner (EN, TE, Tinglish)
+  openai_realtime.py           OpenAI Realtime WebRTC provider + sideband safety monitor
+  voice_chat.py                Voice capability tokens, consent, rate limiting, orchestration
+  age_assurance.py             Fail-closed age-assurance adapter (signed HMAC assertions)
+  auth.py                      Optional scrypt account auth & session ownership binding
+  shared_state.py              In-memory (dev) / Redis (prod) rate limiter & monitor store
+  observability.py             Structured JSON redacting logger & alert webhook hook
+  reminders.py                 Opt-in reminders, retries, and decoupled delivery status
+data/
+  en.json, te.json             All English and Telugu user-facing copy
+static/
+  index.html                   Single-page web app
+  realtime-voice.js            WebRTC + Simulated Preview voice client
+tests/                         pytest suites, Node unit/syntax checks, Playwright E2E
+docs/                          Feature spec, migration, readiness, and completion reports
 ```
 
-To send real emails, set these environment variables first (never commit passwords):
+---
 
-```powershell
-$env:MINDMITRA_MAIL_MODE="smtp"
-$env:SMTP_HOST="smtp.gmail.com"
-$env:SMTP_PORT="587"
-$env:SMTP_USER="you@gmail.com"
-$env:SMTP_PASSWORD="your-app-password"
-$env:MAIL_FROM="MindMitra <you@gmail.com>"
-$env:APP_URL="https://your-deployed-link"
-```
-
-Run `send_reminders.py` once a day with Windows Task Scheduler or a cron job.
-
-## Configuration
-
-| Variable | Purpose | Default |
-|---|---|---|
-| `MINDMITRA_DB` | Path of the SQLite database | `screening.db` next to `app.py` |
-| `MINDMITRA_PUBLIC_DEMO` | Show a public-preview warning and disable email reminder collection and browser voice | unset |
-| `MINDMITRA_WEB_VOICE_ENABLED` | Enable optional in-browser Gemini voice when all approval and server settings validate | `0` / unset |
-| `MINDMITRA_GEMINI_PAID_TIER_CONFIRMED` | Operator confirms paid-tier use for real-user content | `0` |
-| `MINDMITRA_GEMINI_TERMS_APPROVED` | Operator confirms current terms/privacy review | `0` |
-| `MINDMITRA_GEMINI_ADULT_ONLY_DEPLOYMENT` | Operator confirms this is an isolated adult-only deployment | `0` |
-| `GEMINI_API_KEY` | Server-side Gemini credential | none; voice unavailable |
-| `GEMINI_CHAT_MODEL`, `GEMINI_STT_MODEL`, `GEMINI_TTS_MODEL` | Gemini reply, speech-recognition, and speech-synthesis models | `gemini-3.8-flash`, `gemini-3.5-transcribe`, `gemini-3.8-flash-lite-tts` |
-| `GEMINI_VOICE_EN`, `GEMINI_VOICE_TE` | Gemini spoken-response voice IDs | `Kore` |
-| `MINDMITRA_MAX_TURNS`, `MINDMITRA_MAX_AUDIO_SECONDS` | Maximum voice turns and seconds per recording | `8`, `30` |
-| `MINDMITRA_MAIL_MODE` | `console` (write files) or `smtp` (real email) | `console` |
-| `MINDMITRA_OUTBOX` | Folder for test-mode emails | `outbox` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Mail server settings | none |
-| `MAIL_FROM`, `APP_URL` | Sender name and the link placed in emails | `MindMitra <no-reply@localhost>`, `http://127.0.0.1:5000` |
-
-## API routes
+## API Routes
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET | `/api/ui` | Interface text for a language |
-| GET | `/api/track` | Questions for an age |
-| POST | `/api/assess` | Score, risk level, tips, trend |
-| GET | `/api/result_text` | Result text in another language |
-| POST | `/api/check_text` | Safety check of a note (not stored) |
-| POST | `/api/history` | Saved scores, trend and chart settings |
-| POST | `/api/delete` | Delete a user's saved scores and unused voice capabilities |
-| POST | `/api/reminder` | Opt in to a reminder email |
-| GET | `/api/unsubscribe` | Unsubscribe link used in emails |
-| WS | `/api/voice-session` | Consent-gated, single-use, turn-based browser voice session for an eligible result |
+| GET | `/` | MindMitra web app |
+| GET | `/healthz`, `/readyz` | Liveness and DB + shared-state readiness checks |
+| GET | `/api/ui` | Localized UI strings, public-demo notice, and voice mode |
+| GET | `/api/track` | Age-appropriate questionnaire items |
+| POST | `/api/assess` | Deterministic score, level, trend, crisis flag, optional voice token |
+| GET | `/api/result_text` | Re-fetch result copy when switching language |
+| POST | `/api/check_text` | Immediate safety scan of note (never stored/logged) |
+| POST | `/api/history`, `/api/delete` | Read or delete own saved scores (bound to session when authenticated) |
+| POST/GET | `/api/auth/register`, `/login`, `/logout`, `/me` | Optional account authentication & session management |
+| POST | `/api/reminder`, GET `/api/unsubscribe` | Opt-in 14-day email reminder & unsubscribe |
+| GET | `/api/voice/status` | Safe non-secret voice configuration status |
+| POST | `/api/voice-consent`, `/api/voice-consent/revoke` | Record or revoke explicit voice consent |
+| POST | `/api/voice/realtime-token` | Mint short-lived OpenAI Realtime ephemeral credential |
+| POST | `/api/voice/monitor/{start,status,check,stop}` | Fail-closed server-side sideband safety monitoring |
 
+---
 
-## Limitations
+## Key Documentation
 
-- Screening only. It cannot confirm or rule out depression.
-- Telugu text, plain-English wording, safety phrase lists, cut-offs and trend settings need review by a counselor or psychology expert.
-- Phrase lists miss indirect wording and flag some harmless sentences.
-- The in-app guided support is a short scripted exercise, not an AI agent or emergency service. An optional, disabled-by-default in-browser AI voice conversation is available for eligible adult, non-crisis results. It is a prototype, not clinical or emergency care, and its phrase-based safety scan can miss or misclassify signals. No real phone call is made. Read-aloud uses the browser or device voice feature; its handling depends on that device.
-- The teen track uses PHQ-9 items. The official PHQ-A wording should be used before final submission.
-- GDS-15 uses a single cut-off because sources disagree about severity bands.
-- Not tested with real patients. Test only with consenting adult volunteers.
+- [`docs/FEATURES_SPECIFICATION.md`](docs/FEATURES_SPECIFICATION.md) — Complete feature specification & status
+- [`docs/PRODUCTION_READINESS_REPORT.md`](docs/PRODUCTION_READINESS_REPORT.md) — Production security & QA report
+- [`docs/OPENAI_REALTIME_MIGRATION_REPORT.md`](docs/OPENAI_REALTIME_MIGRATION_REPORT.md) — Gemini → OpenAI Realtime migration details
+- [`docs/FIXES_AND_IMPROVEMENTS.md`](docs/FIXES_AND_IMPROVEMENTS.md) — Engineering changes log
+- [`docs/FINAL_END_TO_END_COMPLETION_REPORT.md`](docs/FINAL_END_TO_END_COMPLETION_REPORT.md) — Final test results & legacy Gemini cleanup list
+- [`docs/REMAINING_EXTERNAL_BLOCKERS.md`](docs/REMAINING_EXTERNAL_BLOCKERS.md) — Pending external/approval items
+- [`DOCS/00-INDEX.md`](DOCS/00-INDEX.md) — Earlier project lifecycle documentation
 
-## Main references
-
-- Kroenke K, Spitzer RL, Williams JBW. The PHQ-9: validity of a brief depression severity measure. J Gen Intern Med. 2001;16(9):606-613.
-- Johnson JG, et al. The Patient Health Questionnaire for Adolescents. J Adolesc Health. 2002;30(3):196-204.
-- Sheikh JI, Yesavage JA. Geriatric Depression Scale (GDS): recent evidence and development of a shorter version. Clin Gerontol. 1986;5(1-2):165-173.
-- Ministry of Health and Family Welfare, Government of India. National Tele Mental Health Programme (Tele-MANAS).
+---
 
 ## License
 
-Student academic project. Add a license of your choice before sharing publicly.
+Student academic project. Add a license of your choice before publishing publicly.

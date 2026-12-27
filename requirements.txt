@@ -1,9 +1,11 @@
 flask
 pytest
 textstat
+httpx
+websockets
+gunicorn; sys_platform != "win32"
+python-dotenv
+# Legacy packages retained solely for inactive Gemini scripts/tests pending final retirement:
 flask-sock
 simple-websocket
 google-genai>=2.25.0,<4.0.0
-httpx
-gunicorn; sys_platform != "win32"
-python-dotenv

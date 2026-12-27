@@ -53,6 +53,15 @@ The root [README](../README.md) remains the quick-start guide for setup, tests, 
 - [Final Project Readiness Report](09-project-reports/FINAL_PROJECT_READINESS_REPORT.md)
 - [Academic Demonstration Workflow](09-project-reports/ACADEMIC_DEMO_WORKFLOW.md)
 
+## OpenAI Realtime Migration & Production Readiness
+
+- [Complete Features Specification](FEATURES_SPECIFICATION.md)
+- [OpenAI Realtime Migration Report](OPENAI_REALTIME_MIGRATION_REPORT.md)
+- [Production Readiness Report](PRODUCTION_READINESS_REPORT.md)
+- [Fixes and Improvements Log](FIXES_AND_IMPROVEMENTS.md)
+- [Final End-to-End Completion Report](FINAL_END_TO_END_COMPLETION_REPORT.md)
+- [Remaining External Blockers](REMAINING_EXTERNAL_BLOCKERS.md)
+
 ## Maintenance
 
 Update the relevant document in the same change as the behavior, API, data, configuration, or operational procedure it describes. Assign owners and review dates before production use.

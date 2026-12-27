@@ -35,19 +35,53 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt playwright pip-audit
 
       - name: Check dependency consistency
         run: python -m pip check
 
-      - name: Validate inline JavaScript
-        run: node tests/check_frontend_syntax.cjs
+      - name: Audit dependencies for known vulnerabilities
+        run: python -m pip_audit --requirement requirements.txt --desc off
+
+      - name: Validate frontend JavaScript and unit tests
+        run: |
+          node tests/check_frontend_syntax.cjs
+          node tests/test_realtime_frontend.cjs
 
       - name: Compile Python files
-        run: python -m compileall -q app.py purge_followups.py modules scripts tests
+        run: python -m compileall -q app.py send_reminders.py purge_followups.py modules scripts tests
 
       - name: Validate translation JSON
         run: python -c "import json; [json.load(open(path, encoding='utf-8')) for path in ('data/en.json', 'data/te.json')]"
 
-      - name: Run tests
+      - name: Run pytest suite
         run: python -m pytest -q
+
+      - name: Install Playwright Chromium
+        run: python -m playwright install chromium --with-deps
+
+      - name: Run Playwright browser E2E tests
+        shell: bash
+        env:
+          MINDMITRA_E2E_SHOTS: test-artifacts/playwright
+          MINDMITRA_DB: test-artifacts/ci-e2e.db
+        run: |
+          mkdir -p test-artifacts/playwright
+          python app.py > test-artifacts/flask.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if python -c "import httpx; r=httpx.get('http://127.0.0.1:5000/healthz', timeout=2); assert r.status_code==200" 2>/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          python tests/e2e_playwright.py
+
+      - name: Upload Playwright screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts-${{ matrix.os }}
+          path: test-artifacts/
+          retention-days: 7

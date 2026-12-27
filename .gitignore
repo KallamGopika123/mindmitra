@@ -1,7 +1,20 @@
 venv/
+.venv/
 __pycache__/
 screening.db
+*.db
 .env
 .env.*
 !.env.example
+API_KEY
+API key*
+api_key*
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.json
+secrets.*
+backups/
 outbox/
+.pytest_cache/

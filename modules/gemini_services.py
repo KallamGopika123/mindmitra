@@ -99,16 +99,14 @@ class GeminiServices:
             response = self._client.interactions.create(
                 model=self._config["stt_model"],
                 input=[
-                    {
-                        "type": "text",
-                        "text": (
-                            "Transcribe the audio verbatim. Return only the recognized speech "
-                            "in the language spoken; do not translate."
-                        ),
-                    },
                     {"type": "audio", "uri": uri, "mime_type": mime_type},
                 ],
                 store=False,
+                generation_config={
+                    "transcription_config": {
+                        "mode": {"type": "verbatim"},
+                    },
+                },
             )
             text = getattr(response, "output_text", None)
             if not isinstance(text, str):
@@ -116,7 +114,10 @@ class GeminiServices:
             return text.strip()[:MAX_TRANSCRIPT_CHARS]
         except GeminiProviderError:
             raise
-        except (APIError, OSError, TypeError, ValueError, wave.Error):
+        except APIError as error:
+            _log_api_failure("transcription", error)
+            raise GeminiProviderError("Gemini transcription is unavailable.") from None
+        except (OSError, TypeError, ValueError, wave.Error):
             raise GeminiProviderError("Gemini transcription is unavailable.") from None
         finally:
             if uploaded_name:
@@ -148,11 +149,14 @@ class GeminiServices:
                 }],
                 store=False,
                 generation_config={
-                    "temperature": 0,
-                    "max_output_tokens": 6,
+                    "thinking_level": "low",
+                    "max_output_tokens": 64,
                 },
             )
-        except (APIError, TypeError, ValueError):
+        except APIError as error:
+            _log_api_failure("safety classification", error)
+            raise GeminiProviderError("Gemini safety check is unavailable.") from None
+        except (TypeError, ValueError):
             raise GeminiProviderError("Gemini safety check is unavailable.") from None
         label = getattr(response, "output_text", None)
         return isinstance(label, str) and label.strip().upper() == "SAFE"
@@ -165,28 +169,30 @@ class GeminiServices:
             f"score: {result_context['score']}/{score_max[result_context['track']]}; "
             "displayed result level: moderate (level 2); crisis flag: false."
         )
-        contents = []
+        steps = []
         for item in history[-8:]:
-            role = "model" if item["role"] == "assistant" else "user"
-            contents.append({
-                "role": role,
-                "parts": [{"text": item["content"][:MAX_TRANSCRIPT_CHARS]}],
+            step_type = "model_output" if item["role"] == "assistant" else "user_input"
+            steps.append({
+                "type": step_type,
+                "content": [{"type": "text", "text": item["content"][:MAX_TRANSCRIPT_CHARS]}],
             })
-        contents.append({
-            "role": "user",
-            "parts": [{"text": user_text[:MAX_TRANSCRIPT_CHARS]}],
+        steps.append({
+            "type": "user_input",
+            "content": [{"type": "text", "text": user_text[:MAX_TRANSCRIPT_CHARS]}],
         })
         try:
-            response = self._client.models.generate_content(
+            response = self._client.interactions.create(
                 model=self._config["chat_model"],
-                contents=contents,
-                config={
-                    "system_instruction": (
-                        system_prompts[lang]
-                        + "\nMinimal score-card context: "
-                        + result_summary
-                    ),
-                    "max_output_tokens": 120,
+                system_instruction=(
+                    system_prompts[lang]
+                    + "\nMinimal score-card context: "
+                    + result_summary
+                ),
+                input=steps,
+                store=False,
+                generation_config={
+                    "thinking_level": "low",
+                    "max_output_tokens": 512,
                 },
             )
         except APIError as error:
@@ -194,13 +200,14 @@ class GeminiServices:
             raise GeminiProviderError("Gemini response is unavailable.") from None
         except (TypeError, ValueError):
             raise GeminiProviderError("Gemini response is unavailable.") from None
-        text = getattr(response, "text", None)
+        text = getattr(response, "output_text", None)
         if not isinstance(text, str) or not text.strip():
             raise GeminiProviderError("Gemini returned no response text.")
         return text.strip()[:MAX_REPLY_CHARS]
 
     def synthesize_audio(self, lang, text):
         voice_key = "voice_en" if lang == "en" else "voice_te"
+        speech_lang = "en-IN" if lang == "en" else "te-IN"
         try:
             response = self._client.interactions.create(
                 model=self._config["tts_model"],
@@ -215,13 +222,19 @@ class GeminiServices:
                         }],
                     }],
                 }],
-                response_format={"type": "audio"},
+                response_format={"type": "audio", "mime_type": "audio/wav"},
                 store=False,
                 generation_config={
-                    "speech_config": [{"voice": self._config[voice_key]}],
+                    "speech_config": [{
+                        "voice": self._config[voice_key],
+                        "language": speech_lang,
+                    }],
                 },
             )
-        except (APIError, TypeError, ValueError):
+        except APIError as error:
+            _log_api_failure("speech synthesis", error)
+            raise GeminiProviderError("Gemini speech synthesis is unavailable.") from None
+        except (TypeError, ValueError):
             raise GeminiProviderError("Gemini speech synthesis is unavailable.") from None
         output_audio = getattr(response, "output_audio", None)
         encoded_audio = getattr(output_audio, "data", None)
